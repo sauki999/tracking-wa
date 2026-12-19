@@ -32,7 +32,28 @@ type Trigger = Awaited<ReturnType<typeof fetchTriggers>>[number];
 const fetchTriggers = () => unwrap(api.triggers.$get());
 
 const scopeLabel = { lead: "dari customer", admin: "dari admin", both: "dari siapa saja" } as const;
-const EVENT_OPTIONS = ["Lead", "Purchase", "CompleteRegistration", "Contact", "InitiateCheckout", "Schedule", "SubmitApplication"];
+const EVENT_OPTIONS = [
+  {
+    group: "Event WhatsApp (wajib untuk lead iklan CTWA)",
+    items: [
+      "LeadSubmitted",
+      "QualifiedLead",
+      "Purchase",
+      "InitiateCheckout",
+      "AddToCart",
+      "ViewContent",
+      "OrderCreated",
+      "OrderShipped",
+      "OrderDelivered",
+      "OrderCanceled",
+      "OrderReturned",
+      "CartAbandoned",
+      "RatingProvided",
+      "ReviewProvided",
+    ],
+  },
+  { group: "Hanya lead organik (tanpa iklan)", items: ["Lead", "CompleteRegistration", "Contact", "Schedule", "SubmitApplication"] },
+];
 
 export function TriggersPage() {
   const qc = useQueryClient();
@@ -182,7 +203,7 @@ const emptyValues = {
   countMode: "customer_only" as "customer_only" | "customer_admin",
   keywords: [] as Keyword[],
   mode: "manual" as "auto" | "manual",
-  eventName: "Lead",
+  eventName: "LeadSubmitted",
   value: "" as number | string,
   currency: "IDR",
   enabled: true,

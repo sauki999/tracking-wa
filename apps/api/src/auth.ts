@@ -18,14 +18,24 @@ export const auth = betterAuth({
       verification: schema.verification,
     },
   }),
-  emailAndPassword: { enabled: true, minPasswordLength: 8 },
+  // akun hanya dibuat admin lewat panel (insert langsung), pendaftaran publik ditutup
+  emailAndPassword: { enabled: true, minPasswordLength: 8, disableSignUp: true },
+  rateLimit: {
+    enabled: true,
+    window: 60,
+    max: 60,
+    customRules: { "/sign-in/email": { window: 60, max: 5 } },
+  },
+  advanced: {
+    ipAddress: { ipAddressHeaders: ["cf-connecting-ip", "x-forwarded-for"] },
+    database: { generateId: () => crypto.randomUUID() },
+  },
   user: {
     additionalFields: {
       role: { type: "string", input: false, defaultValue: "user" },
       suspended: { type: "boolean", input: false, defaultValue: false },
     },
   },
-  advanced: { database: { generateId: () => crypto.randomUUID() } },
   databaseHooks: {
     user: {
       create: {

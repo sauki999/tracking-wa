@@ -341,14 +341,14 @@ type TestResult = Awaited<ReturnType<typeof sendTest>>;
 /** Kirim satu event uji ke Meta dari Pixel, lalu tampilkan balasan Meta */
 function TestModal({ pixel, onClose }: { pixel: Pixel | null; onClose: () => void }) {
   const [kind, setKind] = useState<TestKind>("ad");
-  const [eventName, setEventName] = useState("Lead");
+  const [eventName, setEventName] = useState("LeadSubmitted");
   const [code, setCode] = useState("");
   const [result, setResult] = useState<TestResult | null>(null);
 
   useEffect(() => {
     if (!pixel) return;
     setKind(pixel.pageId ? "ad" : "organic");
-    setEventName("Lead");
+    setEventName(pixel.pageId ? "LeadSubmitted" : "Lead");
     setCode(pixel.testEventCode ?? "");
     setResult(null);
   }, [pixel]);
@@ -395,7 +395,8 @@ function TestModal({ pixel, onClose }: { pixel: Pixel | null; onClose: () => voi
             label="Nama event"
             value={eventName}
             onChange={(e) => setEventName(e.currentTarget.value)}
-            placeholder="Lead"
+            placeholder="LeadSubmitted"
+            description="Jalur iklan WhatsApp hanya menerima LeadSubmitted, QualifiedLead, Purchase, dst. (bukan Lead)"
           />
           <TextInput
             label="Test event code"

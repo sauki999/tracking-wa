@@ -144,8 +144,18 @@ export async function sendEvents(
 /** Pesan error Meta yang paling jelas: error_user_msg bila ada, kalau tidak message */
 export function metaErrorMessage(body: unknown, fallback?: string): string | undefined {
   const err = (body as { error?: GraphError & { error_user_msg?: string } } | null)?.error;
-  return err?.error_user_msg || err?.message || fallback;
+  const base = err?.error_user_msg || err?.message || fallback;
+  const hint = err?.error_subcode ? META_HINTS[err.error_subcode] : undefined;
+  return hint && base ? `${base} → ${hint}` : base;
 }
+
+/** Penjelasan singkat (Indonesia) untuk error Meta yang sering muncul di CTWA */
+const META_HINTS: Record<number, string> = {
+  2804066:
+    "Pakai nama event yang valid untuk WhatsApp: LeadSubmitted, QualifiedLead, Purchase, dst. (bukan Lead). Ubah di menu Triggers.",
+  2804131:
+    "Hubungkan dataset ke Facebook Page di Meta Business Settings → Data Sources → Datasets → Connected Assets.",
+};
 
 export const MISSING_BUSINESS_ID =
   "Lead ini dari iklan WhatsApp, Meta mewajibkan Facebook Page ID atau WhatsApp Business Account ID. Isi salah satunya di menu Pixel (harus yang tertaut ke dataset di Events Manager).";

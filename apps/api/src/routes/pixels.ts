@@ -3,11 +3,12 @@ import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import { db, schema } from "../db";
-import { type AppEnv, requireUser } from "../lib/context";
+import { type AppEnv, requireAdmin, requireUser } from "../lib/context";
 import { decrypt, encrypt } from "../lib/crypto";
 import { validateScope } from "../lib/scope";
 import { v } from "../lib/validator";
 import { capiLogger } from "../services/capi-log";
+import { invalidMessagingEventMessage, isMessagingEvent } from "../services/messaging-events";
 import {
   buildTestEvent,
   MetaError,
@@ -87,6 +88,7 @@ const scopeOpts = { table: P, link: PW, linkOwner: PW.pixelId, label: "Pixel" };
 
 export const pixelRoutes = new Hono<AppEnv>()
   .use(requireUser)
+  .use(requireAdmin)
   .get("/", async (c) => {
     const user = c.get("user")!;
     const pixels = await db.select().from(P).where(eq(P.userId, user.id)).orderBy(asc(P.createdAt));
@@ -169,6 +171,9 @@ export const pixelRoutes = new Hono<AppEnv>()
       const b = c.req.valid("json");
       const pixel = await ownedPixel(user.id, id);
       if (b.kind === "ad" && !pixel.pageId) throw new HTTPException(400, { message: TEST_AD_NEEDS_PAGE });
+      if (b.kind === "ad" && !isMessagingEvent(b.eventName)) {
+        throw new HTTPException(400, { message: invalidMessagingEventMessage(b.eventName) });
+      }
 
       const event = buildTestEvent(b.kind, b.eventName, pixel);
       const testEventCode = b.testEventCode || null;

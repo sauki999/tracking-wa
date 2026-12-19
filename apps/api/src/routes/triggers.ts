@@ -3,7 +3,7 @@ import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import { db, schema } from "../db";
-import { type AppEnv, requireUser } from "../lib/context";
+import { type AppEnv, requireAdmin, requireUser } from "../lib/context";
 import { validateScope } from "../lib/scope";
 import { v } from "../lib/validator";
 
@@ -71,6 +71,7 @@ const fields = (b: Body) => ({
 
 export const triggerRoutes = new Hono<AppEnv>()
   .use(requireUser)
+  .use(requireAdmin)
   .get("/", async (c) => {
     const user = c.get("user")!;
     const rows = await db.select().from(T).where(eq(T.userId, user.id)).orderBy(asc(T.createdAt));

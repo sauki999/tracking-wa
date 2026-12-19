@@ -11,12 +11,13 @@ import {
   sendEvents,
   testModeMessage,
 } from "./meta";
+import { invalidMessagingEventMessage, isMessagingEvent } from "./messaging-events";
 import { publish } from "./realtime";
 import { resolvePixel, resolveTrigger } from "./resolve";
 
 export type SendResult =
   | { ok: true; eventId: string; fbtraceId?: string }
-  | { ok: false; code: "not_found" | "no_pixel" | "test_mode" | "missing_business_id" | "already_sent" | "meta_error"; message: string };
+  | { ok: false; code: "not_found" | "no_pixel" | "test_mode" | "missing_business_id" | "invalid_event" | "already_sent" | "meta_error"; message: string };
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -53,7 +54,10 @@ export async function sendLeadToMeta(
   if (needsBusinessId(lead, pixel)) return { ok: false, code: "missing_business_id", message: MISSING_BUSINESS_ID };
 
   const trigger = await resolveTrigger(userId, account.id);
-  const eventName = trigger?.eventName ?? "Lead";
+  const eventName = trigger?.eventName ?? (lead.ctwaClid ? "LeadSubmitted" : "Lead");
+  if (lead.ctwaClid && !isMessagingEvent(eventName)) {
+    return { ok: false, code: "invalid_event", message: invalidMessagingEventMessage(eventName) };
+  }
 
   // reservasi atomik
   let capiEventId: string;

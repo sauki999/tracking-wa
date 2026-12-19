@@ -8,6 +8,7 @@ import { LeadsPage } from "./pages/leads/LeadsPage";
 import { UsersPage } from "./pages/panel/UsersPage";
 import { PixelsPage } from "./pages/pixels/PixelsPage";
 import { TriggersPage } from "./pages/triggers/TriggersPage";
+import { AdminOnly } from "./components/AdminOnly";
 import { WaAccountsPage } from "./pages/wa-accounts/WaAccountsPage";
 
 export const router = createBrowserRouter([
@@ -21,11 +22,11 @@ export const router = createBrowserRouter([
       { index: true, element: <Navigate to="leads" replace /> },
       { path: "leads", element: <LeadsPage /> },
       { path: "leads/:leadId", element: <LeadsPage /> },
-      { path: "triggers", element: <TriggersPage /> },
+      { path: "triggers", element: <AdminOnly><TriggersPage /></AdminOnly> },
       // URL lama, tetap diarahkan supaya bookmark tidak rusak
       { path: "leads/triggers", element: <Navigate to="/app/triggers" replace /> },
-      { path: "pixels", element: <PixelsPage /> },
-      { path: "capi-logs", element: <CapiLogsPage /> },
+      { path: "pixels", element: <AdminOnly><PixelsPage /></AdminOnly> },
+      { path: "capi-logs", element: <AdminOnly><CapiLogsPage /></AdminOnly> },
       { path: "wa-accounts", element: <WaAccountsPage /> },
       { path: "panduan", element: <DocsPage /> },
       { path: "panduan/:slug", element: <DocsPage /> },
