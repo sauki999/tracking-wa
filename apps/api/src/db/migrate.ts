@@ -20,5 +20,6 @@ await sql`CREATE TABLE IF NOT EXISTS ad_metadata (
   PRIMARY KEY (user_id, ad_id)
 );`;
 await sql`ALTER TABLE ad_metadata ADD COLUMN IF NOT EXISTS source text NOT NULL DEFAULT 'meta';`;
+await sql`CREATE INDEX IF NOT EXISTS leads_account_first_msg_idx ON leads(wa_account_id, first_message_at DESC);`;
 console.log("migrations applied");
 await sql.end();

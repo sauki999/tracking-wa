@@ -265,6 +265,7 @@ export const leads = pgTable(
   (t) => [
     uniqueIndex("leads_account_contact_uq").on(t.waAccountId, t.contactJid),
     index("leads_account_last_msg_idx").on(t.waAccountId, t.lastMessageAt.desc()),
+    index("leads_account_first_msg_idx").on(t.waAccountId, t.firstMessageAt.desc()),
   ],
 );
 
