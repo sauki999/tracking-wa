@@ -381,6 +381,7 @@ export const adMetadata = pgTable(
     adName: text("ad_name"),
     campaignId: text("campaign_id"),
     campaignName: text("campaign_name"),
+    source: text("source").notNull().default("meta"),
     fetchedAt: ts("fetched_at").notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.userId, t.adId] })],

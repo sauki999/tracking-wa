@@ -19,5 +19,6 @@ await sql`CREATE TABLE IF NOT EXISTS ad_metadata (
   fetched_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (user_id, ad_id)
 );`;
+await sql`ALTER TABLE ad_metadata ADD COLUMN IF NOT EXISTS source text NOT NULL DEFAULT 'meta';`;
 console.log("migrations applied");
 await sql.end();

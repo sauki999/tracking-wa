@@ -6,7 +6,7 @@ import type { AuthUser } from "../auth";
 import { db, schema } from "../db";
 import { type AppEnv, requireUser } from "../lib/context";
 import { v } from "../lib/validator";
-import { resolveAdMetadata } from "../services/ad-meta";
+import { clearAdMetaCacheForPixel, resolveAdMetadata } from "../services/ad-meta";
 import { sendLeadToMeta } from "../services/capi";
 import { evaluate } from "../services/evaluator";
 import { invalidMessagingEventMessage, isMessagingEvent } from "../services/messaging-events";
@@ -203,8 +203,9 @@ export const leadRoutes = new Hono<AppEnv>()
             ? { canSend: false, blockedCode: "invalid_event", blockedReason: invalidMessagingEventMessage(eventName) }
             : { canSend: true, blockedCode: null, blockedReason: null };
 
+    const metaOwnerId = pixel?.userId ?? account.assignedUserId ?? account.userId;
     const adMeta = lead.adSourceId
-      ? await resolveAdMetadata(lead.adSourceId, pixel, { forceRefresh: refreshAd === "1" })
+      ? await resolveAdMetadata(lead.adSourceId, metaOwnerId, pixel, { forceRefresh: refreshAd === "1" })
       : null;
 
     return c.json({
@@ -221,6 +222,62 @@ export const leadRoutes = new Hono<AppEnv>()
       },
     });
   })
+
+  // Simpan Nama Ads & Nama Campaign manual per Ad ID (berlaku untuk semua lead dengan Ad ID yang sama)
+  .patch(
+    "/:id/ad-meta",
+    v("param", z.object({ id: z.uuid() })),
+    v(
+      "json",
+      z.object({
+        adName: z.string().trim().max(200).nullable().optional(),
+        campaignName: z.string().trim().max(200).nullable().optional(),
+      }),
+    ),
+    async (c) => {
+      const user = c.get("user")!;
+      const { id } = c.req.valid("param");
+      const b = c.req.valid("json");
+      const { lead, account } = await ownedLead(user, id);
+      const adId = lead.adSourceId?.trim();
+      if (!adId || adId.length > 100) {
+        throw new HTTPException(400, { message: "Lead ini tidak memiliki Ad ID" });
+      }
+      const pixel = await resolvePixel(account.userId, account.id, account.assignedUserId);
+      const metaOwnerId = pixel?.userId ?? account.assignedUserId ?? account.userId;
+      const adName = b.adName ? b.adName : null;
+      const campaignName = b.campaignName ? b.campaignName : null;
+
+      if (!adName && !campaignName) {
+        await db
+          .delete(schema.adMetadata)
+          .where(and(eq(schema.adMetadata.userId, metaOwnerId), eq(schema.adMetadata.adId, adId)));
+        if (pixel) clearAdMetaCacheForPixel(pixel.id);
+        return c.json({ ok: true as const, adMeta: null });
+      }
+
+      await db
+        .insert(schema.adMetadata)
+        .values({
+          userId: metaOwnerId,
+          adId,
+          adName,
+          campaignId: null,
+          campaignName,
+          source: "manual",
+          fetchedAt: new Date(),
+        })
+        .onConflictDoUpdate({
+          target: [schema.adMetadata.userId, schema.adMetadata.adId],
+          set: { adName, campaignName, source: "manual", fetchedAt: new Date() },
+        });
+      if (pixel) clearAdMetaCacheForPixel(pixel.id);
+      return c.json({
+        ok: true as const,
+        adMeta: { adName, campaignId: null, campaignName, status: "ok" as const, source: "manual" as const },
+      });
+    },
+  )
 
   // Kirim manual ke Meta (user review lead Potential)
   .post("/:id/send", v("param", z.object({ id: z.uuid() })), async (c) => {

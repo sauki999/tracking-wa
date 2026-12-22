@@ -8,6 +8,7 @@ export type AdMetaResult = {
   campaignId: string | null;
   campaignName: string | null;
   status: "ok" | "needs_ads_token" | "error";
+  source?: "manual" | "meta";
   errorMessage?: string | null;
 };
 
@@ -59,37 +60,48 @@ function isPermissionError(status: number, err?: { message?: string; code?: numb
 }
 
 /**
- * Ambil Nama Ads & Nama Campaign dari Meta Graph API berdasarkan Ad ID.
- * Hasil sukses di-cache di tabel `ad_metadata` selama 24 jam; error di-cache singkat di memori.
+ * Ambil Nama Ads & Nama Campaign:
+ * 1) Cek tabel `ad_metadata` milik ownerUserId (entri manual tidak kedaluwarsa, entri Meta di-cache 24 jam).
+ * 2) Jika tidak ada atau forceRefresh, coba Meta Graph API (hanya untuk adId angka valid).
  * Tidak pernah melempar error supaya halaman detail Lead tetap bisa dibuka.
  */
 export async function resolveAdMetadata(
   adId: string | null,
+  ownerUserId: string,
   pixel: PixelTokenInfo | null,
   opts?: { forceRefresh?: boolean },
 ): Promise<AdMetaResult | null> {
-  if (!adId || !/^\d{5,30}$/.test(adId)) return null;
-  if (!pixel) {
-    return { adName: null, campaignId: null, campaignName: null, status: "needs_ads_token" };
-  }
+  const cleanId = adId?.trim() ?? "";
+  if (!cleanId || cleanId.length > 100) return null;
 
   const force = !!opts?.forceRefresh;
-  if (!force) {
-    const [cached] = await db
-      .select()
-      .from(schema.adMetadata)
-      .where(and(eq(schema.adMetadata.userId, pixel.userId), eq(schema.adMetadata.adId, adId)));
-    if (cached && Date.now() - cached.fetchedAt.getTime() < POS_TTL_MS) {
+  const [cached] = await db
+    .select()
+    .from(schema.adMetadata)
+    .where(and(eq(schema.adMetadata.userId, ownerUserId), eq(schema.adMetadata.adId, cleanId)));
+
+  if (cached) {
+    const isManual = cached.source === "manual";
+    const freshMeta = !force && Date.now() - cached.fetchedAt.getTime() < POS_TTL_MS;
+    if (isManual || freshMeta) {
       return {
         adName: cached.adName,
         campaignId: cached.campaignId,
         campaignName: cached.campaignName,
         status: "ok",
+        source: isManual ? "manual" : "meta",
       };
     }
   }
 
-  const negKey = `${pixel.id}:${adId}`;
+  if (!pixel) {
+    return { adName: null, campaignId: null, campaignName: null, status: "needs_ads_token" };
+  }
+  if (!/^\d{5,30}$/.test(cleanId)) {
+    return null;
+  }
+
+  const negKey = `${pixel.id}:${cleanId}`;
   if (!force) {
     const neg = negCache.get(negKey);
     if (neg && neg.until > Date.now()) {
@@ -110,7 +122,7 @@ export async function resolveAdMetadata(
       : decrypt(pixel.accessTokenEnc);
 
     const url = new URL(
-      `https://graph.facebook.com/${env.META_GRAPH_VERSION}/${encodeURIComponent(adId)}`,
+      `https://graph.facebook.com/${env.META_GRAPH_VERSION}/${encodeURIComponent(cleanId)}`,
     );
     url.searchParams.set("fields", "name,campaign{id,name}");
     url.searchParams.set("access_token", token);
@@ -140,19 +152,20 @@ export async function resolveAdMetadata(
       await db
         .insert(schema.adMetadata)
         .values({
-          userId: pixel.userId,
-          adId,
+          userId: ownerUserId,
+          adId: cleanId,
           adName,
           campaignId,
           campaignName,
+          source: "meta",
           fetchedAt: new Date(),
         })
         .onConflictDoUpdate({
           target: [schema.adMetadata.userId, schema.adMetadata.adId],
-          set: { adName, campaignId, campaignName, fetchedAt: new Date() },
+          set: { adName, campaignId, campaignName, source: "meta", fetchedAt: new Date() },
         });
       negCache.delete(negKey);
-      return { adName, campaignId, campaignName, status: "ok" };
+      return { adName, campaignId, campaignName, status: "ok", source: "meta" };
     }
 
     setNegCache(negKey, {
