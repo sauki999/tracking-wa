@@ -5,7 +5,7 @@ import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import type { AuthUser } from "../auth";
 import { db, schema } from "../db";
-import { type AppEnv, requireUser } from "../lib/context";
+import { type AppEnv, requireAdmin, requireUser } from "../lib/context";
 import { engine } from "../services/engine";
 
 const t = schema.waAccounts;
@@ -59,9 +59,10 @@ export const waAccountRoutes = new Hono<AppEnv>()
     return c.json(rows);
   })
 
-  // Tanpa batas jumlah nomor
+  // Tanpa batas jumlah nomor (hanya admin yang membuat nomor dan menugaskan ke user)
   .post(
     "/",
+    requireAdmin,
     v("json", z.object({ label: z.string().trim().max(60).optional(), assignedUserId: z.string().optional() })),
     async (c) => {
       const user = c.get("user")!;
@@ -151,8 +152,8 @@ export const waAccountRoutes = new Hono<AppEnv>()
     return c.json({ ok: true });
   })
 
-  // Hapus nomor beserta seluruh lead & pesannya
-  .delete("/:id", idParam, async (c) => {
+  // Hapus nomor beserta seluruh lead & pesannya (hanya admin)
+  .delete("/:id", requireAdmin, idParam, async (c) => {
     const user = c.get("user")!;
     const { id } = c.req.valid("param");
     await ownedAccount(user, id);

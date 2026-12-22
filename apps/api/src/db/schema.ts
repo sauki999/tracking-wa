@@ -163,8 +163,8 @@ export const pixelWaAccounts = pgTable(
   },
   (t) => [
     primaryKey({ columns: [t.pixelId, t.waAccountId] }),
-    // satu nomor hanya boleh terikat ke satu pixel spesifik
-    uniqueIndex("pixel_wa_accounts_wa_uq").on(t.waAccountId),
+    // satu nomor hanya boleh terikat ke satu pixel spesifik per user (dicek di validateScope)
+    index("pixel_wa_accounts_wa_idx").on(t.waAccountId),
   ],
 );
 
@@ -212,7 +212,7 @@ export const triggerWaAccounts = pgTable(
   },
   (t) => [
     primaryKey({ columns: [t.triggerId, t.waAccountId] }),
-    uniqueIndex("trigger_wa_accounts_wa_uq").on(t.waAccountId),
+    index("trigger_wa_accounts_wa_idx").on(t.waAccountId),
   ],
 );
 

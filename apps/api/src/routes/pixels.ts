@@ -3,7 +3,7 @@ import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import { db, schema } from "../db";
-import { type AppEnv, requireAdmin, requireUser } from "../lib/context";
+import { type AppEnv, requireUser } from "../lib/context";
 import { decrypt, encrypt } from "../lib/crypto";
 import { validateScope } from "../lib/scope";
 import { v } from "../lib/validator";
@@ -88,7 +88,6 @@ const scopeOpts = { table: P, link: PW, linkOwner: PW.pixelId, label: "Pixel" };
 
 export const pixelRoutes = new Hono<AppEnv>()
   .use(requireUser)
-  .use(requireAdmin)
   .get("/", async (c) => {
     const user = c.get("user")!;
     const pixels = await db.select().from(P).where(eq(P.userId, user.id)).orderBy(asc(P.createdAt));
@@ -108,7 +107,7 @@ export const pixelRoutes = new Hono<AppEnv>()
     const user = c.get("user")!;
     const b = c.req.valid("json");
     if (!b.accessToken) throw new HTTPException(400, { message: "Access token CAPI wajib diisi" });
-    await validateScope({ userId: user.id, applyAll: b.applyAll, waAccountIds: b.waAccountIds, ...scopeOpts });
+    await validateScope({ userId: user.id, isAdmin: user.role === "admin", applyAll: b.applyAll, waAccountIds: b.waAccountIds, ...scopeOpts });
     const meta = await checkWithMeta(user.id, null, b.pixelId, b.accessToken, b.testEventCode);
     const [p] = await db
       .insert(P)
@@ -133,7 +132,7 @@ export const pixelRoutes = new Hono<AppEnv>()
     const { id } = c.req.valid("param");
     const b = c.req.valid("json");
     const existing = await ownedPixel(user.id, id);
-    await validateScope({ userId: user.id, selfId: id, applyAll: b.applyAll, waAccountIds: b.waAccountIds, ...scopeOpts });
+    await validateScope({ userId: user.id, isAdmin: user.role === "admin", selfId: id, applyAll: b.applyAll, waAccountIds: b.waAccountIds, ...scopeOpts });
     const token = b.accessToken ?? decrypt(existing.accessTokenEnc);
     const meta = await checkWithMeta(user.id, id, b.pixelId, token, b.testEventCode);
     await db

@@ -1,4 +1,4 @@
-import { and, desc, eq, ilike, isNotNull, lt, or, type SQL } from "drizzle-orm";
+import { and, count, desc, eq, gte, ilike, isNotNull, lt, lte, or, type SQL } from "drizzle-orm";
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
@@ -8,6 +8,7 @@ import { type AppEnv, requireUser } from "../lib/context";
 import { v } from "../lib/validator";
 import { sendLeadToMeta } from "../services/capi";
 import { evaluate } from "../services/evaluator";
+import { invalidMessagingEventMessage, isMessagingEvent } from "../services/messaging-events";
 import { MISSING_BUSINESS_ID, needsBusinessId, testModeMessage } from "../services/meta";
 import { resolvePixel, resolveTrigger } from "../services/resolve";
 
@@ -21,6 +22,9 @@ const listQuery = z.object({
   accountId: z.uuid().optional(),
   tag: z.enum(["all", "ad", "potential", "capi_sent"]).default("all"),
   q: z.string().trim().max(100).optional(),
+  from: z.iso.datetime({ offset: true }).optional(),
+  to: z.iso.datetime({ offset: true }).optional(),
+  dateField: z.enum(["last_message", "first_message"]).default("last_message"),
   // cursor = "<ISO last_message_at>|<lead id>"
   cursor: z.string().optional(),
 });
@@ -31,7 +35,17 @@ async function ownedLead(user: AuthUser, id: string) {
     whereConditions.push(or(eq(A.userId, user.id), eq(A.assignedUserId, user.id)));
   }
   const [row] = await db
-    .select({ lead: L, account: { id: A.id, userId: A.userId, label: A.label, phone: A.phone, pushName: A.pushName } })
+    .select({
+      lead: L,
+      account: {
+        id: A.id,
+        userId: A.userId,
+        assignedUserId: A.assignedUserId,
+        label: A.label,
+        phone: A.phone,
+        pushName: A.pushName,
+      },
+    })
     .from(L)
     .innerJoin(A, eq(L.waAccountId, A.id))
     .where(and(...whereConditions));
@@ -44,7 +58,14 @@ export const leadRoutes = new Hono<AppEnv>()
 
   .get("/", v("query", listQuery), async (c) => {
     const user = c.get("user")!;
-    const { accountId, tag, q, cursor } = c.req.valid("query");
+    const { accountId, tag, q, from, to, dateField, cursor } = c.req.valid("query");
+
+    const fromDate = from ? new Date(from) : null;
+    const toDate = to ? new Date(to) : null;
+    if (fromDate && toDate && fromDate > toDate) {
+      throw new HTTPException(400, { message: "Tanggal awal tidak boleh lebih besar dari tanggal akhir" });
+    }
+    const dateCol = dateField === "first_message" ? L.firstMessageAt : L.lastMessageAt;
 
     const where: (SQL | undefined)[] = [];
     if (user.role !== "admin") {
@@ -54,10 +75,23 @@ export const leadRoutes = new Hono<AppEnv>()
     if (tag === "ad") where.push(or(isNotNull(L.ctwaClid), isNotNull(L.adSourceId)));
     if (tag === "potential") where.push(eq(L.isPotential, true));
     if (tag === "capi_sent") where.push(isNotNull(L.capiSentAt));
+    if (fromDate) where.push(gte(dateCol, fromDate));
+    if (toDate) where.push(lte(dateCol, toDate));
     if (q) {
       const like = `%${q.replace(/[%_\\]/g, (m) => `\\${m}`)}%`;
       where.push(or(ilike(L.name, like), ilike(L.phone, like), ilike(L.lastMessagePreview, like)));
     }
+
+    let total: number | undefined;
+    if (!cursor) {
+      const [agg] = await db
+        .select({ n: count() })
+        .from(L)
+        .innerJoin(A, eq(L.waAccountId, A.id))
+        .where(and(...where));
+      total = agg?.n ?? 0;
+    }
+
     if (cursor) {
       const [ts, id] = cursor.split("|");
       const d = new Date(ts);
@@ -97,6 +131,7 @@ export const leadRoutes = new Hono<AppEnv>()
     return c.json({
       items,
       nextCursor: hasMore && last ? `${last.lastMessageAt.toISOString()}|${last.id}` : null,
+      total,
     });
   })
 
@@ -120,8 +155,8 @@ export const leadRoutes = new Hono<AppEnv>()
 
     // status Lead Metrix & kesiapan kirim (untuk panel kanan)
     const [pixel, trigger] = await Promise.all([
-      resolvePixel(account.userId, account.id),
-      resolveTrigger(account.userId, account.id),
+      resolvePixel(account.userId, account.id, account.assignedUserId),
+      resolveTrigger(account.userId, account.id, account.assignedUserId),
     ]);
     let metrics = null;
     if (trigger) {
@@ -145,6 +180,7 @@ export const leadRoutes = new Hono<AppEnv>()
         keywordCount: trigger.keywords.length,
       };
     }
+    const eventName = trigger?.eventName ?? (lead.ctwaClid ? "LeadSubmitted" : "Lead");
     // alasan tombol kirim nonaktif (urutan sama dengan cek di sendLeadToMeta)
     const block: { canSend: boolean; blockedCode: string | null; blockedReason: string | null } = !pixel
       ? { canSend: false, blockedCode: "no_pixel", blockedReason: "Belum ada Pixel untuk nomor ini." }
@@ -152,7 +188,9 @@ export const leadRoutes = new Hono<AppEnv>()
         ? { canSend: false, blockedCode: "test_mode", blockedReason: testModeMessage(pixel.testEventCode) }
         : needsBusinessId(lead, pixel)
           ? { canSend: false, blockedCode: "missing_business_id", blockedReason: MISSING_BUSINESS_ID }
-          : { canSend: true, blockedCode: null, blockedReason: null };
+          : lead.ctwaClid && !isMessagingEvent(eventName)
+            ? { canSend: false, blockedCode: "invalid_event", blockedReason: invalidMessagingEventMessage(eventName) }
+            : { canSend: true, blockedCode: null, blockedReason: null };
 
     return c.json({
       lead,
@@ -161,7 +199,7 @@ export const leadRoutes = new Hono<AppEnv>()
       metrics,
       capi: {
         pixelName: pixel?.name ?? null,
-        eventName: trigger?.eventName ?? "Lead",
+        eventName,
         testEventCode: pixel?.testEventCode ?? null,
         ...block,
       },

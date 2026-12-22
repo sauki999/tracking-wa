@@ -14,6 +14,7 @@ export async function evaluateLeads(leadIds: string[]) {
       id: L.id,
       waAccountId: L.waAccountId,
       userId: schema.waAccounts.userId,
+      assignedUserId: schema.waAccounts.assignedUserId,
       inCount: L.msgInCount,
       outCount: L.msgOutCount,
     })
@@ -26,7 +27,7 @@ export async function evaluateLeads(leadIds: string[]) {
   for (const lead of leads) {
     let rule = ruleCache.get(lead.waAccountId);
     if (rule === undefined) {
-      rule = await resolveTrigger(lead.userId, lead.waAccountId);
+      rule = await resolveTrigger(lead.userId, lead.waAccountId, lead.assignedUserId);
       ruleCache.set(lead.waAccountId, rule);
     }
     if (!rule) continue;

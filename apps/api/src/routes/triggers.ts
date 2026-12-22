@@ -3,7 +3,7 @@ import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import { db, schema } from "../db";
-import { type AppEnv, requireAdmin, requireUser } from "../lib/context";
+import { type AppEnv, requireUser } from "../lib/context";
 import { validateScope } from "../lib/scope";
 import { v } from "../lib/validator";
 
@@ -71,7 +71,6 @@ const fields = (b: Body) => ({
 
 export const triggerRoutes = new Hono<AppEnv>()
   .use(requireUser)
-  .use(requireAdmin)
   .get("/", async (c) => {
     const user = c.get("user")!;
     const rows = await db.select().from(T).where(eq(T.userId, user.id)).orderBy(asc(T.createdAt));
@@ -96,7 +95,7 @@ export const triggerRoutes = new Hono<AppEnv>()
   .post("/", v("json", body), async (c) => {
     const user = c.get("user")!;
     const b = c.req.valid("json");
-    await validateScope({ userId: user.id, applyAll: b.applyAll, waAccountIds: b.waAccountIds, ...scopeOpts });
+    await validateScope({ userId: user.id, isAdmin: user.role === "admin", applyAll: b.applyAll, waAccountIds: b.waAccountIds, ...scopeOpts });
     const [t] = await db
       .insert(T)
       .values({ userId: user.id, ...fields(b) })
@@ -110,7 +109,7 @@ export const triggerRoutes = new Hono<AppEnv>()
     const { id } = c.req.valid("param");
     const b = c.req.valid("json");
     await ownedTrigger(user.id, id);
-    await validateScope({ userId: user.id, selfId: id, applyAll: b.applyAll, waAccountIds: b.waAccountIds, ...scopeOpts });
+    await validateScope({ userId: user.id, isAdmin: user.role === "admin", selfId: id, applyAll: b.applyAll, waAccountIds: b.waAccountIds, ...scopeOpts });
     await db.update(T).set(fields(b)).where(eq(T.id, id));
     await saveChildren(id, b);
     return c.json({ id });

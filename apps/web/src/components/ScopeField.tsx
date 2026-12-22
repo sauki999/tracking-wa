@@ -17,7 +17,7 @@ export function ScopeField({ applyAll, onApplyAllChange, waAccountIds, onWaAccou
     <Stack gap="xs">
       <Radio.Group label="Berlaku untuk" value={applyAll ? "all" : "some"} onChange={(v) => onApplyAllChange(v === "all")}>
         <Stack gap={6} mt={6}>
-          <Radio value="all" label="Semua nomor" />
+          <Radio value="all" label="Semua nomor milik Anda" />
           <Radio value="some" label="Nomor tertentu" />
         </Stack>
       </Radio.Group>

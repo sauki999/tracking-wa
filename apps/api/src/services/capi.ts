@@ -46,14 +46,14 @@ export async function sendLeadToMeta(
   const { lead, account } = row;
   const userId = account.userId;
 
-  const pixel = await resolvePixel(userId, account.id);
+  const pixel = await resolvePixel(account.userId, account.id, account.assignedUserId);
   if (!pixel) return { ok: false, code: "no_pixel", message: "Belum ada Pixel untuk nomor ini. Tambahkan di menu Pixel." };
 
   // mode test: lead asli tidak dikirim sampai test event code dikosongkan
   if (pixel.testEventCode) return { ok: false, code: "test_mode", message: testModeMessage(pixel.testEventCode) };
   if (needsBusinessId(lead, pixel)) return { ok: false, code: "missing_business_id", message: MISSING_BUSINESS_ID };
 
-  const trigger = await resolveTrigger(userId, account.id);
+  const trigger = await resolveTrigger(account.userId, account.id, account.assignedUserId);
   const eventName = trigger?.eventName ?? (lead.ctwaClid ? "LeadSubmitted" : "Lead");
   if (lead.ctwaClid && !isMessagingEvent(eventName)) {
     return { ok: false, code: "invalid_event", message: invalidMessagingEventMessage(eventName) };
@@ -94,7 +94,7 @@ export async function sendLeadToMeta(
   for (let attempt = 1; attempt <= 3; attempt++) {
     try {
       const log = capiLogger({
-        userId,
+        userId: pixel.userId,
         source: opts.trigger === "auto" ? "send_auto" : "send_manual",
         pixelId: pixel.id,
         leadId,
@@ -109,6 +109,9 @@ export async function sendLeadToMeta(
         await tx.update(schema.leads).set({ capiSentAt: new Date() }).where(eq(schema.leads.id, leadId));
       });
       publish(userId, { type: "leads", leadIds: [leadId] });
+      if (account.assignedUserId && account.assignedUserId !== userId) {
+        publish(account.assignedUserId, { type: "leads", leadIds: [leadId] });
+      }
       return { ok: true, eventId: capiEventId, fbtraceId: res.fbtrace_id };
     } catch (e) {
       lastErr = e instanceof MetaError ? e : new MetaError((e as Error).message, 0, null);
@@ -127,6 +130,9 @@ export async function sendLeadToMeta(
     })
     .where(eq(schema.capiEvents.id, capiEventId));
   publish(userId, { type: "leads", leadIds: [leadId] });
+  if (account.assignedUserId && account.assignedUserId !== userId) {
+    publish(account.assignedUserId, { type: "leads", leadIds: [leadId] });
+  }
   return { ok: false, code: "meta_error", message: `Meta menolak event: ${metaErrorMessage(lastErr?.body, lastErr?.message) ?? "unknown"}` };
 }
 

@@ -1,7 +1,7 @@
-import { ActionIcon, Badge, Button, Card, Group, Menu, Modal, Select, Stack, Table, Text, Title } from "@mantine/core";
+import { ActionIcon, Badge, Button, Card, Group, Menu, Modal, Select, Stack, Table, Text, TextInput, Title } from "@mantine/core";
 import { modals } from "@mantine/modals";
 import { notifications } from "@mantine/notifications";
-import { IconBrandWhatsapp, IconDots, IconLink, IconLogout, IconPlus, IconTrash, IconUser } from "@tabler/icons-react";
+import { IconBrandWhatsapp, IconDots, IconLink, IconLogout, IconPencil, IconPlus, IconTrash, IconUser } from "@tabler/icons-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, unwrap } from "../../lib/api";
@@ -25,6 +25,8 @@ export function WaAccountsPage() {
   const [pairId, setPairId] = useState<string | null>(null);
   const [assignAccount, setAssignAccount] = useState<{ id: string; label: string; currentUserId: string | null } | null>(null);
   const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
+  const [renameAccount, setRenameAccount] = useState<{ id: string; label: string } | null>(null);
+  const [labelDraft, setLabelDraft] = useState("");
 
   const { data = [], isLoading } = useQuery({
     queryKey: ["wa-accounts"],
@@ -45,6 +47,17 @@ export function WaAccountsPage() {
     onSuccess: () => {
       notifications.show({ color: "teal", message: "Penugasan CS berhasil disimpan" });
       setAssignAccount(null);
+      refresh();
+    },
+    onError: (e) => notifications.show({ color: "red", message: e.message }),
+  });
+
+  const renameMutation = useMutation({
+    mutationFn: (p: { id: string; label: string }) =>
+      unwrap(api["wa-accounts"][":id"].$patch({ param: { id: p.id }, json: { label: p.label } })),
+    onSuccess: () => {
+      notifications.show({ color: "teal", message: "Nama nomor berhasil diperbarui" });
+      setRenameAccount(null);
       refresh();
     },
     onError: (e) => notifications.show({ color: "red", message: e.message }),
@@ -95,13 +108,13 @@ export function WaAccountsPage() {
 
   return (
     <Stack>
-      <Group justify="space-between">
+      <Group justify="space-between" wrap="wrap" gap="sm">
         <div>
           <Title order={2}>WA Accounts</Title>
           <Text c="dimmed" size="sm">
             {isAdmin
               ? "Kelola dan tugaskan nomor WhatsApp ke Staff CS untuk tracking lead dari iklan."
-              : "Nomor WhatsApp yang ditugaskan kepada Anda untuk menangani chat lead."}
+              : "Kelola, hubungkan, dan ubah nama nomor WhatsApp yang ditugaskan kepada Anda."}
           </Text>
         </div>
         {isAdmin && (
@@ -195,6 +208,15 @@ export function WaAccountsPage() {
                               </ActionIcon>
                             </Menu.Target>
                             <Menu.Dropdown>
+                              <Menu.Item
+                                leftSection={<IconPencil size={14} />}
+                                onClick={() => {
+                                  setRenameAccount({ id: a.id, label: a.label ?? "" });
+                                  setLabelDraft(a.label ?? "");
+                                }}
+                              >
+                                Ubah nama
+                              </Menu.Item>
                               {isAdmin && (
                                 <Menu.Item
                                   leftSection={<IconUser size={14} />}
@@ -282,6 +304,43 @@ export function WaAccountsPage() {
           </Stack>
         </Modal>
       )}
+
+      <Modal
+        opened={!!renameAccount}
+        onClose={() => setRenameAccount(null)}
+        title="Ubah nama nomor"
+      >
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!renameAccount) return;
+            renameMutation.mutate({ id: renameAccount.id, label: labelDraft.trim() });
+          }}
+        >
+          <Stack gap="sm">
+            <TextInput
+              label="Nama / label nomor"
+              placeholder="Contoh: CS Bandung, Admin Promo"
+              maxLength={60}
+              value={labelDraft}
+              onChange={(e) => {
+                const val = e.target.value;
+                setLabelDraft(val);
+              }}
+              description="Kosongkan untuk kembali memakai nama profil WhatsApp."
+              data-autofocus
+            />
+            <Group justify="flex-end" mt="sm">
+              <Button variant="default" onClick={() => setRenameAccount(null)}>
+                Batal
+              </Button>
+              <Button type="submit" loading={renameMutation.isPending}>
+                Simpan
+              </Button>
+            </Group>
+          </Stack>
+        </form>
+      </Modal>
 
       <PairModal
         accountId={pairId}
