@@ -1,9 +1,20 @@
-/** Jadikan user admin: `bun src/db/make-admin.ts <email>` */
+/** Ubah role user lewat CLI: `bun src/db/make-admin.ts <email> [owner|admin|user]` */
 import { eq } from "drizzle-orm";
 import { db, schema, sql } from "./index";
 
 const email = process.argv[2];
-if (!email) throw new Error("usage: bun src/db/make-admin.ts <email>");
-const rows = await db.update(schema.user).set({ role: "admin" }).where(eq(schema.user.email, email)).returning({ id: schema.user.id });
-console.log(rows.length ? `${email} sekarang admin` : `user ${email} tidak ditemukan (daftar dulu di /register)`);
+const role = (process.argv[3] ?? "owner") as "owner" | "admin" | "user";
+if (!email || !["owner", "admin", "user"].includes(role)) {
+  throw new Error("usage: bun src/db/make-admin.ts <email> [owner|admin|user]");
+}
+const rows = await db
+  .update(schema.user)
+  .set({ role, ...(role === "owner" ? { isPrimaryOwner: true } : {}) })
+  .where(eq(schema.user.email, email.toLowerCase()))
+  .returning({ id: schema.user.id });
+console.log(
+  rows.length
+    ? `${email} sekarang ${role}`
+    : `user ${email} tidak ditemukan (buat akun dulu dari Panel Manajemen)`,
+);
 await sql.end();

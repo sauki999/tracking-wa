@@ -39,6 +39,27 @@ export function ChatView({ leadId }: { leadId: string }) {
         <Loader size="sm" />
       </Center>
     );
+  if (q.isError)
+    return (
+      <Center h="100%" p="md">
+        <Stack align="center" gap="xs">
+          <Text size="sm" c="red" ta="center">
+            Gagal memuat pesan: {(q.error as Error).message}
+          </Text>
+          <Button variant="default" size="xs" onClick={() => q.refetch()}>
+            Coba lagi
+          </Button>
+        </Stack>
+      </Center>
+    );
+  if (messages.length === 0)
+    return (
+      <Center h="100%" p="md">
+        <Text size="sm" c="dimmed">
+          Belum ada pesan di percakapan ini.
+        </Text>
+      </Center>
+    );
 
   let lastDay = "";
   return (

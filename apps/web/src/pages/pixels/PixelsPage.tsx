@@ -5,9 +5,11 @@ import {
   Badge,
   Button,
   Card,
+  Center,
   Checkbox,
   Code,
   Group,
+  Loader,
   Menu,
   Modal,
   PasswordInput,
@@ -72,7 +74,35 @@ export function PixelsPage() {
         </Button>
       </Group>
 
-      {pixels.data?.length === 0 && (
+      {pixels.isLoading && (
+        <Card withBorder p="xl">
+          <Center>
+            <Stack align="center" gap="xs">
+              <Loader size="sm" />
+              <Text size="sm" c="dimmed">
+                Memuat daftar Pixel...
+              </Text>
+            </Stack>
+          </Center>
+        </Card>
+      )}
+
+      {pixels.isError && (
+        <Card withBorder p="xl">
+          <Center>
+            <Stack align="center" gap="xs">
+              <Text size="sm" c="red" ta="center">
+                Gagal memuat Pixel: {(pixels.error as Error).message}
+              </Text>
+              <Button variant="default" size="xs" onClick={() => pixels.refetch()}>
+                Coba lagi
+              </Button>
+            </Stack>
+          </Center>
+        </Card>
+      )}
+
+      {!pixels.isLoading && !pixels.isError && pixels.data?.length === 0 && (
         <Card withBorder p="xl">
           <Stack align="center" gap="xs">
             <IconTarget size={40} color="var(--mantine-color-teal-6)" />
@@ -323,7 +353,7 @@ function PixelForm({ pixel, onClose, onSaved }: { pixel: Pixel | "new" | null; o
             <Text size="xs" c="dimmed">
               Lead dari iklan Click-to-WhatsApp wajib disertai salah satu: Facebook Page ID atau WhatsApp Business
               Account ID, yang tertaut ke dataset ini. Tanpa ini Meta menolak event.{" "}
-              <Anchor component={Link} to="/app/panduan/hubungkan-dataset-page" size="sm" target="_blank">
+              <Anchor component={Link} to="/app/panduan/hubungkan-dataset-page" size="sm" target="_blank" rel="noopener noreferrer">
                 Cara menghubungkan dataset ke Halaman
               </Anchor>
             </Text>
@@ -354,7 +384,7 @@ function PixelForm({ pixel, onClose, onSaved }: { pixel: Pixel | "new" | null; o
             </Alert>
           )}
           <Group justify="space-between">
-            <Anchor size="xs" href="https://business.facebook.com/events_manager2" target="_blank" rel="noreferrer">
+            <Anchor size="xs" href="https://business.facebook.com/events_manager2" target="_blank" rel="noopener noreferrer">
               Buka Events Manager
             </Anchor>
             <Group>
@@ -433,7 +463,10 @@ function TestModal({ pixel, onClose }: { pixel: Pixel | null; onClose: () => voi
           <TextInput
             label="Nama event"
             value={eventName}
-            onChange={(e) => setEventName(e.currentTarget.value)}
+            onChange={(e) => {
+              const val = e.target.value;
+              setEventName(val);
+            }}
             placeholder="LeadSubmitted"
             description="Jalur iklan WhatsApp hanya menerima LeadSubmitted, QualifiedLead, Purchase, dst. (bukan Lead)"
           />
@@ -441,7 +474,10 @@ function TestModal({ pixel, onClose }: { pixel: Pixel | null; onClose: () => voi
             label="Test event code"
             description="Dari Events Manager → Test events"
             value={code}
-            onChange={(e) => setCode(e.currentTarget.value)}
+            onChange={(e) => {
+              const val = e.target.value;
+              setCode(val);
+            }}
             placeholder="TEST12345"
           />
         </Group>

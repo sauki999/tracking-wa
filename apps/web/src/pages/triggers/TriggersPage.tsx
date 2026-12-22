@@ -4,9 +4,11 @@ import {
   Badge,
   Button,
   Card,
+  Center,
   Checkbox,
   Divider,
   Group,
+  Loader,
   Menu,
   Modal,
   NumberInput,
@@ -98,7 +100,35 @@ export function TriggersPage() {
         </Button>
       </Group>
 
-      {triggers.data?.length === 0 && (
+      {triggers.isLoading && (
+        <Card withBorder p="xl">
+          <Center>
+            <Stack align="center" gap="xs">
+              <Loader size="sm" />
+              <Text size="sm" c="dimmed">
+                Memuat daftar trigger...
+              </Text>
+            </Stack>
+          </Center>
+        </Card>
+      )}
+
+      {triggers.isError && (
+        <Card withBorder p="xl">
+          <Center>
+            <Stack align="center" gap="xs">
+              <Text size="sm" c="red" ta="center">
+                Gagal memuat trigger: {(triggers.error as Error).message}
+              </Text>
+              <Button variant="default" size="xs" onClick={() => triggers.refetch()}>
+                Coba lagi
+              </Button>
+            </Stack>
+          </Center>
+        </Card>
+      )}
+
+      {!triggers.isLoading && !triggers.isError && triggers.data?.length === 0 && (
         <Card withBorder p="xl">
           <Stack align="center" gap="xs">
             <IconSettingsAutomation size={40} color="var(--mantine-color-teal-6)" />

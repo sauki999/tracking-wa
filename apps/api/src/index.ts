@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { serveStatic } from "hono/bun";
 import { HTTPException } from "hono/http-exception";
 import { logger } from "hono/logger";
+import { secureHeaders } from "hono/secure-headers";
 import { auth } from "./auth";
 import { env } from "./env";
 import { type AppEnv, sessionMiddleware } from "./lib/context";
@@ -18,6 +19,12 @@ import { startRealtime } from "./services/realtime";
 import { registerTriggerRunner } from "./services/trigger-runner";
 
 const api = new Hono<AppEnv>()
+  .use("*", async (c, next) => {
+    await next();
+    if (!c.res.headers.has("Cache-Control")) {
+      c.header("Cache-Control", "no-store");
+    }
+  })
   .use(sessionMiddleware)
   .route("/me", meRoutes)
   .route("/wa-accounts", waAccountRoutes)
@@ -32,6 +39,15 @@ export type ApiType = typeof api;
 
 const app = new Hono<AppEnv>();
 app.use(logger());
+app.use(
+  "*",
+  secureHeaders({
+    xFrameOptions: "DENY",
+    xContentTypeOptions: "nosniff",
+    referrerPolicy: "strict-origin-when-cross-origin",
+    strictTransportSecurity: "max-age=31536000; includeSubDomains",
+  }),
+);
 app.on(["GET", "POST"], "/api/auth/*", (c) => auth.handler(c.req.raw));
 app.get("/api/health", (c) => c.json({ ok: true }));
 app.route("/api", api);

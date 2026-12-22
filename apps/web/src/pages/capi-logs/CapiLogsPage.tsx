@@ -1,9 +1,12 @@
 import {
   Anchor,
   Badge,
+  Button,
   Card,
+  Center,
   Code,
   Group,
+  Loader,
   Modal,
   ScrollArea,
   SegmentedControl,
@@ -81,76 +84,106 @@ export function CapiLogsPage() {
         />
       </Group>
 
-      <Card withBorder p={0}>
-        <Table.ScrollContainer minWidth={760}>
-          <Table verticalSpacing="sm" highlightOnHover>
-            <Table.Thead>
-              <Table.Tr>
-                <Table.Th>Waktu</Table.Th>
-                <Table.Th>Sumber</Table.Th>
-                <Table.Th>Event</Table.Th>
-                <Table.Th>Lead</Table.Th>
-                <Table.Th>Pixel</Table.Th>
-                <Table.Th>Hasil</Table.Th>
-              </Table.Tr>
-            </Table.Thead>
-            <Table.Tbody>
-              {logs.data?.items.length === 0 && (
+      {logs.isLoading && (
+        <Card withBorder p="xl">
+          <Center>
+            <Stack align="center" gap="xs">
+              <Loader size="sm" />
+              <Text size="sm" c="dimmed">
+                Memuat log CAPI...
+              </Text>
+            </Stack>
+          </Center>
+        </Card>
+      )}
+
+      {logs.isError && (
+        <Card withBorder p="xl">
+          <Center>
+            <Stack align="center" gap="xs">
+              <Text size="sm" c="red" ta="center">
+                Gagal memuat log CAPI: {(logs.error as Error).message}
+              </Text>
+              <Button variant="default" size="xs" onClick={() => logs.refetch()}>
+                Coba lagi
+              </Button>
+            </Stack>
+          </Center>
+        </Card>
+      )}
+
+      {!logs.isLoading && !logs.isError && (
+        <Card withBorder p={0}>
+          <Table.ScrollContainer minWidth={760}>
+            <Table verticalSpacing="sm" highlightOnHover>
+              <Table.Thead>
                 <Table.Tr>
-                  <Table.Td colSpan={6}>
-                    <Text size="sm" c="dimmed" ta="center" py="md">
-                      Belum ada log
-                    </Text>
-                  </Table.Td>
+                  <Table.Th>Waktu</Table.Th>
+                  <Table.Th>Sumber</Table.Th>
+                  <Table.Th>Event</Table.Th>
+                  <Table.Th>Lead</Table.Th>
+                  <Table.Th>Pixel</Table.Th>
+                  <Table.Th>Hasil</Table.Th>
                 </Table.Tr>
-              )}
-              {logs.data?.items.map((l) => (
-                <Table.Tr key={l.id} onClick={() => setOpen(l)} style={{ cursor: "pointer" }}>
-                  <Table.Td>
-                    <Text size="sm">{fmt(l.createdAt)}</Text>
-                    <Text size="xs" c="dimmed">
-                      {l.durationMs} ms
-                    </Text>
-                  </Table.Td>
-                  <Table.Td>
-                    <Text size="sm">{sourceLabel[l.source] ?? l.source}</Text>
-                    {l.attempt > 1 && (
+              </Table.Thead>
+              <Table.Tbody>
+                {logs.data?.items.length === 0 && (
+                  <Table.Tr>
+                    <Table.Td colSpan={6}>
+                      <Text size="sm" c="dimmed" ta="center" py="md">
+                        Belum ada log
+                      </Text>
+                    </Table.Td>
+                  </Table.Tr>
+                )}
+                {logs.data?.items.map((l) => (
+                  <Table.Tr key={l.id} onClick={() => setOpen(l)} style={{ cursor: "pointer" }}>
+                    <Table.Td>
+                      <Text size="sm">{fmt(l.createdAt)}</Text>
                       <Text size="xs" c="dimmed">
-                        Percobaan ke-{l.attempt}
+                        {l.durationMs} ms
                       </Text>
-                    )}
-                  </Table.Td>
-                  <Table.Td>
-                    <Text size="sm">{l.eventName ?? "—"}</Text>
-                    {l.testEventCode && (
-                      <Badge size="xs" variant="outline" color="gray">
-                        {l.testEventCode}
-                      </Badge>
-                    )}
-                  </Table.Td>
-                  <Table.Td>
-                    <Text size="sm">{l.leadId ? (l.leadName ?? l.leadPhone ?? "Lead") : "—"}</Text>
-                  </Table.Td>
-                  <Table.Td>
-                    <Text size="sm">{l.pixelName ?? "—"}</Text>
-                    <Text size="xs" c="dimmed">
-                      {l.datasetId}
-                    </Text>
-                  </Table.Td>
-                  <Table.Td maw={280}>
-                    <ResultBadge log={l} />
-                    {detailError(l) && (
-                      <Text size="xs" c="red" lineClamp={2}>
-                        {detailError(l)}
+                    </Table.Td>
+                    <Table.Td>
+                      <Text size="sm">{sourceLabel[l.source] ?? l.source}</Text>
+                      {l.attempt > 1 && (
+                        <Text size="xs" c="dimmed">
+                          Percobaan ke-{l.attempt}
+                        </Text>
+                      )}
+                    </Table.Td>
+                    <Table.Td>
+                      <Text size="sm">{l.eventName ?? "-"}</Text>
+                      {l.testEventCode && (
+                        <Badge size="xs" variant="outline" color="gray">
+                          {l.testEventCode}
+                        </Badge>
+                      )}
+                    </Table.Td>
+                    <Table.Td>
+                      <Text size="sm">{l.leadId ? (l.leadName ?? l.leadPhone ?? "Lead") : "-"}</Text>
+                    </Table.Td>
+                    <Table.Td>
+                      <Text size="sm">{l.pixelName ?? "-"}</Text>
+                      <Text size="xs" c="dimmed">
+                        {l.datasetId}
                       </Text>
-                    )}
-                  </Table.Td>
-                </Table.Tr>
-              ))}
-            </Table.Tbody>
-          </Table>
-        </Table.ScrollContainer>
-      </Card>
+                    </Table.Td>
+                    <Table.Td maw={280}>
+                      <ResultBadge log={l} />
+                      {detailError(l) && (
+                        <Text size="xs" c="red" lineClamp={2}>
+                          {detailError(l)}
+                        </Text>
+                      )}
+                    </Table.Td>
+                  </Table.Tr>
+                ))}
+              </Table.Tbody>
+            </Table>
+          </Table.ScrollContainer>
+        </Card>
+      )}
 
       <LogDetail log={open} onClose={() => setOpen(null)} />
     </Stack>

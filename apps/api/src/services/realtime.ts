@@ -48,7 +48,7 @@ export function publish(userId: string, e: RealtimeEvent) {
   });
 }
 
-function publishManagers(e: RealtimeEvent, excludeUserIds?: Set<string>) {
+export function publishManagers(e: RealtimeEvent, excludeUserIds?: Set<string>) {
   for (const [uid, set] of adminSubscribers) {
     if (excludeUserIds?.has(uid)) continue;
     set.forEach((fn) => {

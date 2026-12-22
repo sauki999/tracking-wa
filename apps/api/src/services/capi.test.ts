@@ -90,14 +90,14 @@ d("sendLeadToMeta", () => {
     expect(ev.user_data.ctwa_clid).toBe("clid-test");
     expect(ev.user_data.page_id).toBe("555000111");
     expect(ev.user_data.ph[0]).toHaveLength(64);
-    expect(ev.event_id).toBe(`${leadId}:Lead`);
+    expect(ev.event_id).toBe(`${leadId}:LeadSubmitted`);
 
     // log audit: 1 baris sukses, tanpa access token
     const [log] = await logsFor(leadId);
     expect(log).toMatchObject({ userId, source: "send_manual", ok: true, httpStatus: 200, attempt: 1, fbtraceId: "trace-ok" });
     expect(log.datasetId).toBe("1234567890");
     expect(JSON.stringify(log.request)).not.toContain("EAAtest");
-    expect((log.request as { data: { event_id: string }[] }).data[0].event_id).toBe(`${leadId}:Lead`);
+    expect((log.request as { data: { event_id: string }[] }).data[0].event_id).toBe(`${leadId}:LeadSubmitted`);
 
     // kirim ulang ditolak
     const again = await sendLeadToMeta(leadId, { trigger: "manual", userId });

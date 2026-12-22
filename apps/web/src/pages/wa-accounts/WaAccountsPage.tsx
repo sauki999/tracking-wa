@@ -1,4 +1,4 @@
-import { ActionIcon, Badge, Button, Card, Group, Menu, Modal, Select, Stack, Table, Text, TextInput, Title } from "@mantine/core";
+import { ActionIcon, Badge, Button, Card, Center, Group, Loader, Menu, Modal, Select, Stack, Table, Text, TextInput, Title } from "@mantine/core";
 import { modals } from "@mantine/modals";
 import { notifications } from "@mantine/notifications";
 import { IconBrandWhatsapp, IconDots, IconLink, IconLogout, IconPencil, IconPlus, IconTrash, IconUser } from "@tabler/icons-react";
@@ -29,7 +29,7 @@ export function WaAccountsPage() {
   const [renameAccount, setRenameAccount] = useState<{ id: string; label: string } | null>(null);
   const [labelDraft, setLabelDraft] = useState("");
 
-  const { data = [], isLoading } = useQuery({
+  const { data = [], isLoading, isError, error, refetch } = useQuery({
     queryKey: ["wa-accounts"],
     queryFn: () => unwrap(api["wa-accounts"].$get()),
     refetchInterval: 15_000,
@@ -125,7 +125,31 @@ export function WaAccountsPage() {
         )}
       </Group>
 
-      {!isLoading && data.length === 0 ? (
+      {isLoading ? (
+        <Card withBorder p="xl">
+          <Center>
+            <Stack align="center" gap="xs">
+              <Loader size="sm" />
+              <Text size="sm" c="dimmed">
+                Memuat daftar nomor WhatsApp...
+              </Text>
+            </Stack>
+          </Center>
+        </Card>
+      ) : isError ? (
+        <Card withBorder p="xl">
+          <Center>
+            <Stack align="center" gap="xs">
+              <Text size="sm" c="red" ta="center">
+                Gagal memuat nomor WhatsApp: {(error as Error).message}
+              </Text>
+              <Button variant="default" size="xs" onClick={() => refetch()}>
+                Coba lagi
+              </Button>
+            </Stack>
+          </Center>
+        </Card>
+      ) : data.length === 0 ? (
         <Card withBorder p="xl">
           <Stack align="center" gap="xs">
             <IconBrandWhatsapp size={40} color="var(--mantine-color-teal-6)" />

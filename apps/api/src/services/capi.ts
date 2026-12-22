@@ -12,7 +12,7 @@ import {
   testModeMessage,
 } from "./meta";
 import { invalidMessagingEventMessage, isMessagingEvent } from "./messaging-events";
-import { publish } from "./realtime";
+import { publish, publishManagers } from "./realtime";
 import { resolvePixel, resolveTrigger } from "./resolve";
 
 export type SendResult =
@@ -108,10 +108,14 @@ export async function sendLeadToMeta(
           .where(eq(schema.capiEvents.id, capiEventId));
         await tx.update(schema.leads).set({ capiSentAt: new Date() }).where(eq(schema.leads.id, leadId));
       });
-      publish(userId, { type: "leads", leadIds: [leadId] });
+      const ev = { type: "leads" as const, leadIds: [leadId] };
+      const sent = new Set<string>([userId]);
+      publish(userId, ev);
       if (account.assignedUserId && account.assignedUserId !== userId) {
-        publish(account.assignedUserId, { type: "leads", leadIds: [leadId] });
+        publish(account.assignedUserId, ev);
+        sent.add(account.assignedUserId);
       }
+      publishManagers(ev, sent);
       return { ok: true, eventId: capiEventId, fbtraceId: res.fbtrace_id };
     } catch (e) {
       lastErr = e instanceof MetaError ? e : new MetaError((e as Error).message, 0, null);
@@ -129,10 +133,14 @@ export async function sendLeadToMeta(
       fbtraceId: lastErr?.fbtraceId ?? null,
     })
     .where(eq(schema.capiEvents.id, capiEventId));
-  publish(userId, { type: "leads", leadIds: [leadId] });
+  const ev = { type: "leads" as const, leadIds: [leadId] };
+  const sent = new Set<string>([userId]);
+  publish(userId, ev);
   if (account.assignedUserId && account.assignedUserId !== userId) {
-    publish(account.assignedUserId, { type: "leads", leadIds: [leadId] });
+    publish(account.assignedUserId, ev);
+    sent.add(account.assignedUserId);
   }
+  publishManagers(ev, sent);
   return { ok: false, code: "meta_error", message: `Meta menolak event: ${metaErrorMessage(lastErr?.body, lastErr?.message) ?? "unknown"}` };
 }
 

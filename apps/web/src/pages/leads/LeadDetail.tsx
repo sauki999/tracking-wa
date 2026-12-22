@@ -1,4 +1,5 @@
 import {
+  ActionIcon,
   Anchor,
   Badge,
   Button,
@@ -38,6 +39,8 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
+const isSafeHttpUrl = (url: string) => /^https?:\/\//i.test(url.trim());
+
 function Copyable({ value }: { value: string }) {
   return (
     <Group gap={4} wrap="nowrap">
@@ -47,16 +50,15 @@ function Copyable({ value }: { value: string }) {
       <CopyButton value={value}>
         {({ copied, copy }) => (
           <Tooltip label={copied ? "Tersalin" : "Salin"}>
-            {copied ? (
-              <IconCheck size={14} aria-hidden="true" />
-            ) : (
-              <IconCopy
-                size={14}
-                aria-hidden="true"
-                style={{ cursor: "pointer", flexShrink: 0 }}
-                onClick={copy}
-              />
-            )}
+            <ActionIcon
+              variant="subtle"
+              color={copied ? "teal" : "gray"}
+              size="xs"
+              onClick={copy}
+              aria-label={copied ? "Tersalin" : "Salin Ad ID"}
+            >
+              {copied ? <IconCheck size={14} aria-hidden="true" /> : <IconCopy size={14} aria-hidden="true" />}
+            </ActionIcon>
           </Tooltip>
         )}
       </CopyButton>
@@ -70,7 +72,7 @@ export function LeadDetail({ leadId }: { leadId: string }) {
   const [adNameDraft, setAdNameDraft] = useState("");
   const [campaignNameDraft, setCampaignNameDraft] = useState("");
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ["lead", leadId],
     queryFn: () => unwrap(api.leads[":id"].$get({ param: { id: leadId }, query: {} })),
   });
@@ -100,10 +102,23 @@ export function LeadDetail({ leadId }: { leadId: string }) {
     onError: (e) => notifications.show({ color: "red", message: e.message }),
   });
 
-  if (isLoading || !data)
+  if (isLoading)
     return (
       <Center h="100%">
         <Loader size="sm" />
+      </Center>
+    );
+  if (isError || !data)
+    return (
+      <Center h="100%" p="md">
+        <Stack align="center" gap="xs">
+          <Text size="sm" c="red" ta="center">
+            Gagal memuat detail lead{error instanceof Error ? `: ${error.message}` : "."}
+          </Text>
+          <Button variant="default" size="xs" onClick={() => refetch()}>
+            Coba lagi
+          </Button>
+        </Stack>
       </Center>
     );
   const { lead, account, adMeta } = data;
@@ -206,9 +221,9 @@ export function LeadDetail({ leadId }: { leadId: string }) {
                 </Badge>
               )}
             </Row>
-            {lead.adSourceUrl && (
+            {lead.adSourceUrl && isSafeHttpUrl(lead.adSourceUrl) && (
               <Row label="Link">
-                <Anchor href={lead.adSourceUrl} target="_blank" rel="noreferrer" size="sm">
+                <Anchor href={lead.adSourceUrl.trim()} target="_blank" rel="noopener noreferrer" size="sm">
                   Buka iklan
                 </Anchor>
               </Row>

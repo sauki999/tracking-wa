@@ -4,6 +4,7 @@ import { env } from "../env";
 async function call(path: string, init?: RequestInit & { signal?: AbortSignal }) {
   return fetch(`${env.ENGINE_URL}${path}`, {
     ...init,
+    signal: init?.signal ?? AbortSignal.timeout(8_000),
     headers: { "X-Internal-Token": env.INTERNAL_TOKEN, ...(init?.headers ?? {}) },
   });
 }

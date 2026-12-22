@@ -99,7 +99,10 @@ export function PairModal({ accountId, onClose, onPaired }: Props) {
                 label="Nomor WhatsApp"
                 description="Format internasional tanpa +, contoh 6281234567890"
                 value={phone}
-                onChange={(e) => setPhone(e.currentTarget.value.replace(/\D/g, ""))}
+                onChange={(e) => {
+                  const val = e.target.value.replace(/\D/g, "");
+                  setPhone(val);
+                }}
               />
               <Button onClick={restart} disabled={!/^[1-9]\d{7,14}$/.test(phone)} loading={state.kind === "connecting"}>
                 Minta kode pairing
