@@ -1,8 +1,10 @@
-import { AppShell, Burger, Button, Center, Group, Loader, NavLink, Text } from "@mantine/core";
+import { AppShell, Badge, Burger, Button, Center, Group, Loader, NavLink, Text } from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
 import { IconArrowLeft, IconUsers } from "@tabler/icons-react";
 import { Link, Navigate, Outlet, useLocation } from "react-router";
+import { ImpersonationBanner } from "../components/ImpersonationBanner";
 import { useMe } from "../lib/queries";
+import { isManagerOrAbove, roleColor, roleLabel } from "../lib/roles";
 
 export function PanelLayout() {
   const [opened, { toggle, close }] = useDisclosure();
@@ -15,7 +17,7 @@ export function PanelLayout() {
       </Center>
     );
   if (!data) return <Navigate to="/login" replace />;
-  if (data.user.role !== "admin") return <Navigate to="/app/leads" replace />;
+  if (!isManagerOrAbove(data.user.role)) return <Navigate to="/app/leads" replace />;
 
   return (
     <AppShell
@@ -26,10 +28,13 @@ export function PanelLayout() {
       <AppShell.Header>
         <Group h="100%" px="md" justify="space-between" wrap="nowrap">
           <Group gap="xs" wrap="nowrap" style={{ minWidth: 0 }}>
-            <Burger opened={opened} onClick={toggle} hiddenFrom="sm" size="sm" aria-label="Buka menu admin" />
+            <Burger opened={opened} onClick={toggle} hiddenFrom="sm" size="sm" aria-label="Buka menu panel" />
             <Text fw={800} truncate>
-              CTWA Tracker · Admin
+              CTWA Tracker · Panel
             </Text>
+            <Badge size="xs" color={roleColor(data.user.role)} variant="light" visibleFrom="xs">
+              {roleLabel(data.user.role)}
+            </Badge>
           </Group>
           <Button
             component={Link}
@@ -64,6 +69,7 @@ export function PanelLayout() {
         />
       </AppShell.Navbar>
       <AppShell.Main>
+        <ImpersonationBanner />
         <Outlet />
       </AppShell.Main>
     </AppShell>

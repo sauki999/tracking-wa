@@ -27,7 +27,7 @@ const updatedAt = () =>
 /* Better Auth                                                         */
 /* ------------------------------------------------------------------ */
 
-export const userRole = pgEnum("user_role", ["user", "admin"]);
+export const userRole = pgEnum("user_role", ["user", "admin", "owner"]);
 
 export const user = pgTable("user", {
   id: text("id").primaryKey(),
@@ -36,6 +36,7 @@ export const user = pgTable("user", {
   emailVerified: boolean("email_verified").notNull().default(false),
   image: text("image"),
   role: userRole("role").notNull().default("user"),
+  isPrimaryOwner: boolean("is_primary_owner").notNull().default(false),
   suspended: boolean("suspended").notNull().default(false),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
@@ -52,6 +53,7 @@ export const session = pgTable(
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
+    impersonatedUserId: text("impersonated_user_id").references(() => user.id, { onDelete: "set null" }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

@@ -29,6 +29,7 @@ import { Link } from "react-router";
 import { ScopeField } from "../../components/ScopeField";
 import { api, unwrap } from "../../lib/api";
 import { formatDateTime } from "../../lib/format";
+import { roleColor, roleLabel } from "../../lib/roles";
 
 type Pixel = Awaited<ReturnType<typeof fetchPixels>>[number];
 const fetchPixels = () => unwrap(api.pixels.$get());
@@ -98,6 +99,11 @@ export function PixelsPage() {
                 <Text size="sm" c="dimmed">
                   ID {p.pixelId}
                 </Text>
+                {!p.isMine && (
+                  <Badge size="xs" variant="light" color={roleColor(p.ownerRole)} mt={4}>
+                    Milik: {p.ownerName} ({roleLabel(p.ownerRole)})
+                  </Badge>
+                )}
               </div>
               <Menu position="bottom-end">
                 <Menu.Target>

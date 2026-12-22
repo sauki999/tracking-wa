@@ -1,9 +1,10 @@
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { asc, eq, inArray, or } from "drizzle-orm";
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
+import type { AuthUser } from "../auth";
 import { db, schema } from "../db";
-import { type AppEnv, requireUser } from "../lib/context";
+import { type AppEnv, isManagerOrAbove, isOwner, requireUser } from "../lib/context";
 import { validateScope } from "../lib/scope";
 import { v } from "../lib/validator";
 
@@ -42,10 +43,19 @@ type Body = z.infer<typeof body>;
 
 const scopeOpts = { table: T, link: TW, linkOwner: TW.triggerId, label: "Trigger" };
 
-async function ownedTrigger(userId: string, id: string) {
-  const [t] = await db.select().from(T).where(and(eq(T.id, id), eq(T.userId, userId)));
-  if (!t) throw new HTTPException(404, { message: "Trigger tidak ditemukan" });
-  return t;
+async function accessibleTrigger(user: AuthUser, id: string) {
+  const [row] = await db
+    .select({ trigger: T, ownerRole: schema.user.role })
+    .from(T)
+    .innerJoin(schema.user, eq(schema.user.id, T.userId))
+    .where(eq(T.id, id));
+  if (!row) throw new HTTPException(404, { message: "Trigger tidak ditemukan" });
+  const allowed =
+    isOwner(user) ||
+    row.trigger.userId === user.id ||
+    (user.role === "admin" && row.ownerRole === "user");
+  if (!allowed) throw new HTTPException(404, { message: "Trigger tidak ditemukan" });
+  return row;
 }
 
 async function saveChildren(triggerId: string, b: Body) {
@@ -73,8 +83,23 @@ export const triggerRoutes = new Hono<AppEnv>()
   .use(requireUser)
   .get("/", async (c) => {
     const user = c.get("user")!;
-    const rows = await db.select().from(T).where(eq(T.userId, user.id)).orderBy(asc(T.createdAt));
-    const ids = rows.map((r) => r.id);
+    const filter = isOwner(user)
+      ? undefined
+      : user.role === "admin"
+        ? or(eq(T.userId, user.id), eq(schema.user.role, "user"))
+        : eq(T.userId, user.id);
+    const rows = await db
+      .select({
+        trigger: T,
+        ownerName: schema.user.name,
+        ownerEmail: schema.user.email,
+        ownerRole: schema.user.role,
+      })
+      .from(T)
+      .innerJoin(schema.user, eq(schema.user.id, T.userId))
+      .where(filter)
+      .orderBy(asc(T.createdAt));
+    const ids = rows.map((r) => r.trigger.id);
     const [links, kws] = ids.length
       ? await Promise.all([
           db.select().from(TW).where(inArray(TW.triggerId, ids)),
@@ -82,8 +107,12 @@ export const triggerRoutes = new Hono<AppEnv>()
         ])
       : [[], []];
     return c.json(
-      rows.map((t) => ({
+      rows.map(({ trigger: t, ownerName, ownerEmail, ownerRole }) => ({
         ...t,
+        ownerName,
+        ownerEmail,
+        ownerRole,
+        isMine: t.userId === user.id,
         waAccountIds: links.filter((l) => l.triggerId === t.id).map((l) => l.waAccountId),
         keywords: kws
           .filter((k) => k.triggerId === t.id)
@@ -95,7 +124,7 @@ export const triggerRoutes = new Hono<AppEnv>()
   .post("/", v("json", body), async (c) => {
     const user = c.get("user")!;
     const b = c.req.valid("json");
-    await validateScope({ userId: user.id, isAdmin: user.role === "admin", applyAll: b.applyAll, waAccountIds: b.waAccountIds, ...scopeOpts });
+    await validateScope({ userId: user.id, isAdmin: isManagerOrAbove(user), applyAll: b.applyAll, waAccountIds: b.waAccountIds, ...scopeOpts });
     const [t] = await db
       .insert(T)
       .values({ userId: user.id, ...fields(b) })
@@ -108,8 +137,15 @@ export const triggerRoutes = new Hono<AppEnv>()
     const user = c.get("user")!;
     const { id } = c.req.valid("param");
     const b = c.req.valid("json");
-    await ownedTrigger(user.id, id);
-    await validateScope({ userId: user.id, isAdmin: user.role === "admin", selfId: id, applyAll: b.applyAll, waAccountIds: b.waAccountIds, ...scopeOpts });
+    const { trigger: existing, ownerRole } = await accessibleTrigger(user, id);
+    await validateScope({
+      userId: existing.userId,
+      isAdmin: ownerRole !== "user",
+      selfId: id,
+      applyAll: b.applyAll,
+      waAccountIds: b.waAccountIds,
+      ...scopeOpts,
+    });
     await db.update(T).set(fields(b)).where(eq(T.id, id));
     await saveChildren(id, b);
     return c.json({ id });
@@ -118,7 +154,7 @@ export const triggerRoutes = new Hono<AppEnv>()
   .patch("/:id/enabled", v("param", z.object({ id: z.uuid() })), v("json", z.object({ enabled: z.boolean() })), async (c) => {
     const user = c.get("user")!;
     const { id } = c.req.valid("param");
-    await ownedTrigger(user.id, id);
+    await accessibleTrigger(user, id);
     await db.update(T).set({ enabled: c.req.valid("json").enabled }).where(eq(T.id, id));
     return c.json({ ok: true });
   })
@@ -126,7 +162,7 @@ export const triggerRoutes = new Hono<AppEnv>()
   .delete("/:id", v("param", z.object({ id: z.uuid() })), async (c) => {
     const user = c.get("user")!;
     const { id } = c.req.valid("param");
-    await ownedTrigger(user.id, id);
+    await accessibleTrigger(user, id);
     await db.delete(T).where(eq(T.id, id));
     return c.json({ ok: true });
   });

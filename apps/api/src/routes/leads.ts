@@ -4,7 +4,7 @@ import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import type { AuthUser } from "../auth";
 import { db, schema } from "../db";
-import { type AppEnv, requireUser } from "../lib/context";
+import { type AppEnv, isManagerOrAbove, requireUser } from "../lib/context";
 import { v } from "../lib/validator";
 import { clearAdMetaCacheForPixel, resolveAdMetadata } from "../services/ad-meta";
 import { sendLeadToMeta } from "../services/capi";
@@ -32,7 +32,7 @@ const listQuery = z.object({
 
 async function ownedLead(user: AuthUser, id: string) {
   const whereConditions: (SQL | undefined)[] = [eq(L.id, id)];
-  if (user.role !== "admin") {
+  if (!isManagerOrAbove(user)) {
     whereConditions.push(or(eq(A.userId, user.id), eq(A.assignedUserId, user.id)));
   }
   const [row] = await db
@@ -69,7 +69,7 @@ export const leadRoutes = new Hono<AppEnv>()
     const dateCol = dateField === "first_message" ? L.firstMessageAt : L.lastMessageAt;
 
     const where: (SQL | undefined)[] = [];
-    if (user.role !== "admin") {
+    if (!isManagerOrAbove(user)) {
       where.push(or(eq(A.userId, user.id), eq(A.assignedUserId, user.id)));
     }
     if (accountId) where.push(eq(L.waAccountId, accountId));

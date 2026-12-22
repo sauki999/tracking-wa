@@ -1,9 +1,10 @@
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, or } from "drizzle-orm";
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
+import type { AuthUser } from "../auth";
 import { db, schema } from "../db";
-import { type AppEnv, requireUser } from "../lib/context";
+import { type AppEnv, isManagerOrAbove, isOwner, requireUser } from "../lib/context";
 import { decrypt, encrypt } from "../lib/crypto";
 import { validateScope } from "../lib/scope";
 import { v } from "../lib/validator";
@@ -74,10 +75,19 @@ async function checkWithMeta(
   }
 }
 
-async function ownedPixel(userId: string, id: string) {
-  const [p] = await db.select().from(P).where(and(eq(P.id, id), eq(P.userId, userId)));
-  if (!p) throw new HTTPException(404, { message: "Pixel tidak ditemukan" });
-  return p;
+async function accessiblePixel(user: AuthUser, id: string) {
+  const [row] = await db
+    .select({ pixel: P, ownerRole: schema.user.role })
+    .from(P)
+    .innerJoin(schema.user, eq(schema.user.id, P.userId))
+    .where(eq(P.id, id));
+  if (!row) throw new HTTPException(404, { message: "Pixel tidak ditemukan" });
+  const allowed =
+    isOwner(user) ||
+    row.pixel.userId === user.id ||
+    (user.role === "admin" && row.ownerRole === "user");
+  if (!allowed) throw new HTTPException(404, { message: "Pixel tidak ditemukan" });
+  return row;
 }
 
 async function saveLinks(pixelId: string, applyAll: boolean, waAccountIds: string[]) {
@@ -93,13 +103,32 @@ export const pixelRoutes = new Hono<AppEnv>()
   .use(requireUser)
   .get("/", async (c) => {
     const user = c.get("user")!;
-    const pixels = await db.select().from(P).where(eq(P.userId, user.id)).orderBy(asc(P.createdAt));
-    const links = pixels.length
-      ? await db.select().from(PW).where(inArray(PW.pixelId, pixels.map((p) => p.id)))
+    const filter = isOwner(user)
+      ? undefined
+      : user.role === "admin"
+        ? or(eq(P.userId, user.id), eq(schema.user.role, "user"))
+        : eq(P.userId, user.id);
+    const rows = await db
+      .select({
+        pixel: P,
+        ownerName: schema.user.name,
+        ownerEmail: schema.user.email,
+        ownerRole: schema.user.role,
+      })
+      .from(P)
+      .innerJoin(schema.user, eq(schema.user.id, P.userId))
+      .where(filter)
+      .orderBy(asc(P.createdAt));
+    const links = rows.length
+      ? await db.select().from(PW).where(inArray(PW.pixelId, rows.map((r) => r.pixel.id)))
       : [];
     return c.json(
-      pixels.map(({ accessTokenEnc, adsAccessTokenEnc, ...p }) => ({
+      rows.map(({ pixel: { accessTokenEnc, adsAccessTokenEnc, ...p }, ownerName, ownerEmail, ownerRole }) => ({
         ...p,
+        ownerName,
+        ownerEmail,
+        ownerRole,
+        isMine: p.userId === user.id,
         accessTokenMasked: mask(decrypt(accessTokenEnc)),
         adsAccessTokenMasked: adsAccessTokenEnc ? mask(decrypt(adsAccessTokenEnc)) : null,
         waAccountIds: links.filter((l) => l.pixelId === p.id).map((l) => l.waAccountId),
@@ -111,7 +140,7 @@ export const pixelRoutes = new Hono<AppEnv>()
     const user = c.get("user")!;
     const b = c.req.valid("json");
     if (!b.accessToken) throw new HTTPException(400, { message: "Access token CAPI wajib diisi" });
-    await validateScope({ userId: user.id, isAdmin: user.role === "admin", applyAll: b.applyAll, waAccountIds: b.waAccountIds, ...scopeOpts });
+    await validateScope({ userId: user.id, isAdmin: isManagerOrAbove(user), applyAll: b.applyAll, waAccountIds: b.waAccountIds, ...scopeOpts });
     const meta = await checkWithMeta(user.id, null, b.pixelId, b.accessToken, b.testEventCode);
     const [p] = await db
       .insert(P)
@@ -136,10 +165,17 @@ export const pixelRoutes = new Hono<AppEnv>()
     const user = c.get("user")!;
     const { id } = c.req.valid("param");
     const b = c.req.valid("json");
-    const existing = await ownedPixel(user.id, id);
-    await validateScope({ userId: user.id, isAdmin: user.role === "admin", selfId: id, applyAll: b.applyAll, waAccountIds: b.waAccountIds, ...scopeOpts });
+    const { pixel: existing, ownerRole } = await accessiblePixel(user, id);
+    await validateScope({
+      userId: existing.userId,
+      isAdmin: ownerRole !== "user",
+      selfId: id,
+      applyAll: b.applyAll,
+      waAccountIds: b.waAccountIds,
+      ...scopeOpts,
+    });
     const token = b.accessToken ?? decrypt(existing.accessTokenEnc);
-    const meta = await checkWithMeta(user.id, id, b.pixelId, token, b.testEventCode);
+    const meta = await checkWithMeta(existing.userId, id, b.pixelId, token, b.testEventCode);
     const nextAdsEnc = b.clearAdsAccessToken
       ? null
       : b.adsAccessToken
@@ -180,7 +216,7 @@ export const pixelRoutes = new Hono<AppEnv>()
       const user = c.get("user")!;
       const { id } = c.req.valid("param");
       const b = c.req.valid("json");
-      const pixel = await ownedPixel(user.id, id);
+      const { pixel } = await accessiblePixel(user, id);
       if (b.kind === "ad" && !pixel.pageId) throw new HTTPException(400, { message: TEST_AD_NEEDS_PAGE });
       if (b.kind === "ad" && !isMessagingEvent(b.eventName)) {
         throw new HTTPException(400, { message: invalidMessagingEventMessage(b.eventName) });
@@ -194,7 +230,7 @@ export const pixelRoutes = new Hono<AppEnv>()
           decrypt(pixel.accessTokenEnc),
           [event],
           testEventCode,
-          capiLogger({ userId: user.id, source: "test", pixelId: pixel.id }),
+          capiLogger({ userId: pixel.userId, source: "test", pixelId: pixel.id }),
         );
         return c.json({
           ok: true as const,
@@ -222,7 +258,7 @@ export const pixelRoutes = new Hono<AppEnv>()
   .delete("/:id", v("param", z.object({ id: z.uuid() })), async (c) => {
     const user = c.get("user")!;
     const { id } = c.req.valid("param");
-    await ownedPixel(user.id, id);
+    await accessiblePixel(user, id);
     await db.delete(P).where(eq(P.id, id));
     return c.json({ ok: true });
   });

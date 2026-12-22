@@ -7,6 +7,7 @@ import { useState } from "react";
 import { api, unwrap } from "../../lib/api";
 import { formatDateTime } from "../../lib/format";
 import { useMe } from "../../lib/queries";
+import { isManagerOrAbove } from "../../lib/roles";
 import { PairModal } from "./PairModal";
 
 const statusMeta: Record<string, { label: string; color: string }> = {
@@ -20,7 +21,7 @@ const statusMeta: Record<string, { label: string; color: string }> = {
 export function WaAccountsPage() {
   const qc = useQueryClient();
   const { data: me } = useMe();
-  const isAdmin = me?.user.role === "admin";
+  const isAdmin = isManagerOrAbove(me?.user.role);
 
   const [pairId, setPairId] = useState<string | null>(null);
   const [assignAccount, setAssignAccount] = useState<{ id: string; label: string; currentUserId: string | null } | null>(null);
@@ -134,7 +135,7 @@ export function WaAccountsPage() {
             <Text size="sm" c="dimmed" ta="center" maw={420}>
               {isAdmin
                 ? "Hubungkan nomor WhatsApp yang dipakai untuk iklan Click-to-WhatsApp. CTWA Tracker hanya membaca pesan, tidak pernah membalas."
-                : "Silakan hubungi Admin untuk menugaskan nomor WhatsApp ke akun Anda."}
+                : "Silakan hubungi Owner atau Manager untuk menugaskan nomor WhatsApp ke akun Anda."}
             </Text>
             {isAdmin && (
               <Button mt="sm" onClick={() => add.mutate()} loading={add.isPending}>
@@ -181,7 +182,7 @@ export function WaAccountsPage() {
                             </Group>
                           ) : (
                             <Badge color="gray" variant="dot" size="sm">
-                              Semua / Hanya Admin
+                              Owner & Manager
                             </Badge>
                           )}
                         </Table.Td>
@@ -268,9 +269,9 @@ export function WaAccountsPage() {
               placeholder="Pilih staff CS..."
               allowDeselect={false}
               data={[
-                { value: "", label: "— Lepas Penugasan (Hanya Admin) —" },
+                { value: "", label: "- Lepas Penugasan (Owner & Manager) -" },
                 ...(usersQuery.data
-                  ?.filter((u) => u.role !== "admin")
+                  ?.filter((u) => u.role === "user")
                   .map((u) => ({
                     value: u.id,
                     label: `${u.name} (${u.email})`,
@@ -279,9 +280,9 @@ export function WaAccountsPage() {
               value={selectedUserId ?? ""}
               onChange={(val) => setSelectedUserId(val || null)}
             />
-            {usersQuery.data?.filter((u) => u.role !== "admin").length === 0 && (
+            {usersQuery.data?.filter((u) => u.role === "user").length === 0 && (
               <Text size="xs" c="orange">
-                Belum ada akun Staff CS. Buat akun Staff CS terlebih dahulu di menu <b>Admin Panel → Users</b>.
+                Belum ada akun CS. Buat akun CS terlebih dahulu di menu <b>Panel Manajemen → Users</b>.
               </Text>
             )}
             <Group justify="flex-end" mt="md">

@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
-import { type AppEnv, requireUser } from "../lib/context";
+import { type AppEnv, isManagerOrAbove, requireUser } from "../lib/context";
 import { subscribe } from "../services/realtime";
 
 /** SSE per user: update lead & status nomor secara realtime */
@@ -9,10 +9,14 @@ export const eventRoutes = new Hono<AppEnv>().use(requireUser).get("/", (c) => {
   return streamSSE(c, async (stream) => {
     const queue: string[] = [];
     let wake: (() => void) | null = null;
-    const unsub = subscribe(user.id, (e) => {
-      queue.push(JSON.stringify(e));
-      wake?.();
-    });
+    const unsub = subscribe(
+      user.id,
+      (e) => {
+        queue.push(JSON.stringify(e));
+        wake?.();
+      },
+      { broadcastAdmin: isManagerOrAbove(user) },
+    );
     stream.onAbort(() => {
       unsub();
       wake?.();

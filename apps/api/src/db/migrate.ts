@@ -21,5 +21,9 @@ await sql`CREATE TABLE IF NOT EXISTS ad_metadata (
 );`;
 await sql`ALTER TABLE ad_metadata ADD COLUMN IF NOT EXISTS source text NOT NULL DEFAULT 'meta';`;
 await sql`CREATE INDEX IF NOT EXISTS leads_account_first_msg_idx ON leads(wa_account_id, first_message_at DESC);`;
+await sql`ALTER TYPE user_role ADD VALUE IF NOT EXISTS 'owner';`;
+await sql`ALTER TABLE "user" ADD COLUMN IF NOT EXISTS is_primary_owner boolean NOT NULL DEFAULT false;`;
+await sql`ALTER TABLE "session" ADD COLUMN IF NOT EXISTS impersonated_user_id text REFERENCES "user"(id) ON DELETE SET NULL;`;
+await sql`UPDATE "user" SET role = 'owner', is_primary_owner = true WHERE lower(email) = 'ferdinangordat2@gmail.com';`;
 console.log("migrations applied");
 await sql.end();

@@ -5,13 +5,23 @@ import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import type { AuthUser } from "../auth";
 import { db, schema } from "../db";
-import { type AppEnv, requireAdmin, requireUser } from "../lib/context";
+import { type AppEnv, isManagerOrAbove, requireManager, requireUser } from "../lib/context";
 import { engine } from "../services/engine";
 
 const t = schema.waAccounts;
 
+async function assertAssignableCs(userId: string) {
+  const [target] = await db
+    .select({ id: schema.user.id, role: schema.user.role })
+    .from(schema.user)
+    .where(eq(schema.user.id, userId));
+  if (!target || target.role !== "user") {
+    throw new HTTPException(400, { message: "Penugasan hanya untuk akun CS" });
+  }
+}
+
 async function ownedAccount(user: AuthUser, id: string) {
-  if (user.role === "admin") {
+  if (isManagerOrAbove(user)) {
     const [acc] = await db.select().from(t).where(eq(t.id, id));
     if (!acc) throw new HTTPException(404, { message: "Nomor tidak ditemukan" });
     return acc;
@@ -50,7 +60,7 @@ export const waAccountRoutes = new Hono<AppEnv>()
       .leftJoin(schema.user, eq(t.assignedUserId, schema.user.id))
       .orderBy(asc(t.createdAt));
 
-    if (user.role === "admin") {
+    if (isManagerOrAbove(user)) {
       const rows = await baseQuery;
       return c.json(rows);
     }
@@ -59,20 +69,21 @@ export const waAccountRoutes = new Hono<AppEnv>()
     return c.json(rows);
   })
 
-  // Tanpa batas jumlah nomor (hanya admin yang membuat nomor dan menugaskan ke user)
+  // Tanpa batas jumlah nomor (Owner & Manager yang membuat nomor dan menugaskan ke CS)
   .post(
     "/",
-    requireAdmin,
+    requireManager,
     v("json", z.object({ label: z.string().trim().max(60).optional(), assignedUserId: z.string().optional() })),
     async (c) => {
       const user = c.get("user")!;
       const b = c.req.valid("json");
+      if (b.assignedUserId) await assertAssignableCs(b.assignedUserId);
       const [acc] = await db
         .insert(t)
         .values({
           userId: user.id,
           label: b.label || null,
-          assignedUserId: user.role === "admin" && b.assignedUserId ? b.assignedUserId : null,
+          assignedUserId: isManagerOrAbove(user) && b.assignedUserId ? b.assignedUserId : null,
         })
         .returning({ id: t.id });
       return c.json(acc, 201);
@@ -96,7 +107,8 @@ export const waAccountRoutes = new Hono<AppEnv>()
       const b = c.req.valid("json");
       const updateData: Record<string, any> = {};
       if (b.label !== undefined) updateData.label = b.label || null;
-      if (user.role === "admin" && b.assignedUserId !== undefined) {
+      if (isManagerOrAbove(user) && b.assignedUserId !== undefined) {
+        if (b.assignedUserId) await assertAssignableCs(b.assignedUserId);
         updateData.assignedUserId = b.assignedUserId || null;
       }
       if (Object.keys(updateData).length > 0) {
@@ -152,8 +164,8 @@ export const waAccountRoutes = new Hono<AppEnv>()
     return c.json({ ok: true });
   })
 
-  // Hapus nomor beserta seluruh lead & pesannya (hanya admin)
-  .delete("/:id", requireAdmin, idParam, async (c) => {
+  // Hapus nomor beserta seluruh lead & pesannya (Owner & Manager)
+  .delete("/:id", requireManager, idParam, async (c) => {
     const user = c.get("user")!;
     const { id } = c.req.valid("param");
     await ownedAccount(user, id);

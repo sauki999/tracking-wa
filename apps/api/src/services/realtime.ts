@@ -15,15 +15,26 @@ export type RealtimeEvent =
 type Listener = (e: RealtimeEvent) => void;
 
 const subscribers = new Map<string, Set<Listener>>();
+const adminSubscribers = new Map<string, Set<Listener>>();
 const ingestHooks: ((leadIds: string[]) => Promise<void>)[] = [];
 
-export function subscribe(userId: string, fn: Listener) {
+export function subscribe(userId: string, fn: Listener, opts?: { broadcastAdmin?: boolean }) {
   let set = subscribers.get(userId);
   if (!set) subscribers.set(userId, (set = new Set()));
   set.add(fn);
+  let adminSet: Set<Listener> | undefined;
+  if (opts?.broadcastAdmin) {
+    adminSet = adminSubscribers.get(userId);
+    if (!adminSet) adminSubscribers.set(userId, (adminSet = new Set()));
+    adminSet.add(fn);
+  }
   return () => {
     set.delete(fn);
     if (set.size === 0) subscribers.delete(userId);
+    if (adminSet) {
+      adminSet.delete(fn);
+      if (adminSet.size === 0) adminSubscribers.delete(userId);
+    }
   };
 }
 
@@ -35,6 +46,19 @@ export function publish(userId: string, e: RealtimeEvent) {
       /* stream tertutup */
     }
   });
+}
+
+function publishManagers(e: RealtimeEvent, excludeUserIds?: Set<string>) {
+  for (const [uid, set] of adminSubscribers) {
+    if (excludeUserIds?.has(uid)) continue;
+    set.forEach((fn) => {
+      try {
+        fn(e);
+      } catch {
+        /* stream tertutup */
+      }
+    });
+  }
 }
 
 /** Didaftarkan modul lain (trigger evaluator) untuk memproses lead yang berubah */
@@ -73,6 +97,7 @@ async function handleIngest(payload: string) {
     }
   }
   for (const [userId, leadIds] of byUser) publish(userId, { type: "leads", leadIds });
+  publishManagers({ type: "leads", leadIds: ids }, new Set(byUser.keys()));
 }
 
 async function handleAccount(payload: string) {
@@ -86,12 +111,17 @@ async function handleAccount(payload: string) {
     .select({ userId: schema.waAccounts.userId, assignedUserId: schema.waAccounts.assignedUserId })
     .from(schema.waAccounts)
     .where(eq(schema.waAccounts.id, p.accountId));
+  const ev: RealtimeEvent = { type: "account", accountId: p.accountId, status: p.status };
+  const sent = new Set<string>();
   if (acc) {
-    publish(acc.userId, { type: "account", accountId: p.accountId, status: p.status });
+    publish(acc.userId, ev);
+    sent.add(acc.userId);
     if (acc.assignedUserId && acc.assignedUserId !== acc.userId) {
-      publish(acc.assignedUserId, { type: "account", accountId: p.accountId, status: p.status });
+      publish(acc.assignedUserId, ev);
+      sent.add(acc.assignedUserId);
     }
   }
+  publishManagers(ev, sent);
 }
 
 export async function startRealtime() {

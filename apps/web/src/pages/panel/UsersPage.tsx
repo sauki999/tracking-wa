@@ -20,14 +20,32 @@ import {
 import { useDebouncedValue } from "@mantine/hooks";
 import { modals } from "@mantine/modals";
 import { notifications } from "@mantine/notifications";
-import { IconBan, IconDots, IconPencil, IconPlus, IconSearch, IconTrash, IconUserCheck } from "@tabler/icons-react";
+import {
+  IconBan,
+  IconDots,
+  IconLogin,
+  IconPencil,
+  IconPlus,
+  IconSearch,
+  IconTrash,
+  IconUserCheck,
+} from "@tabler/icons-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { useNavigate } from "react-router";
 import { api, unwrap } from "../../lib/api";
 import { formatDate } from "../../lib/format";
+import { useMe } from "../../lib/queries";
+import { type Role, isOwner, roleColor, roleLabel } from "../../lib/roles";
 
 type User = Awaited<ReturnType<typeof fetchUsers>>[number];
 const fetchUsers = (q?: string) => unwrap(api.panel.users.$get({ query: { q } }));
+
+const OWNER_ROLE_OPTIONS = [
+  { value: "user", label: "CS" },
+  { value: "admin", label: "Manager" },
+  { value: "owner", label: "Owner" },
+];
 
 function Stat({ label, value }: { label: string; value: string | number }) {
   return (
@@ -44,20 +62,47 @@ function Stat({ label, value }: { label: string; value: string | number }) {
 
 export function UsersPage() {
   const qc = useQueryClient();
+  const navigate = useNavigate();
+  const { data: me } = useMe();
+  const meIsOwner = isOwner(me?.user.role);
+  const meIsPrimaryOwner = !!me?.user.isPrimaryOwner;
+  const isImpersonating = !!me?.impersonating;
+
   const [search, setSearch] = useState("");
   const [q] = useDebouncedValue(search.trim(), 300);
   const [createOpened, setCreateOpened] = useState(false);
-  const [form, setForm] = useState({ name: "", email: "", password: "", role: "user" as "user" | "admin" });
+  const [form, setForm] = useState({ name: "", email: "", password: "", role: "user" as Role });
 
   const [editUser, setEditUser] = useState<User | null>(null);
-  const [editForm, setEditForm] = useState({ name: "", email: "", password: "", role: "user" as "user" | "admin" });
+  const [editForm, setEditForm] = useState({ name: "", email: "", password: "", role: "user" as Role });
 
   const users = useQuery({ queryKey: ["panel-users", q], queryFn: () => fetchUsers(q || undefined) });
   const stats = useQuery({ queryKey: ["panel-stats"], queryFn: () => unwrap(api.panel.stats.$get()), refetchInterval: 30_000 });
   const refresh = () => qc.invalidateQueries({ queryKey: ["panel-users"] });
 
+  const canManageUser = (u: User) => {
+    if (meIsOwner) {
+      if (u.role !== "owner") return true;
+      return meIsPrimaryOwner && !u.isPrimaryOwner;
+    }
+    return u.role === "user";
+  };
+
+  const canEditUser = (u: User) => canManageUser(u) || u.id === me?.user.id;
+  const canSuspendOrDelete = (u: User) => canManageUser(u) && u.id !== me?.user.id && !u.isPrimaryOwner;
+  const canImpersonate = (u: User) => meIsOwner && !isImpersonating && u.role !== "owner" && !u.suspended;
+  const hasAnyAction = (u: User) => canEditUser(u) || canImpersonate(u) || canSuspendOrDelete(u);
+
   const create = useMutation({
-    mutationFn: () => unwrap((api.panel.users as any).$post({ json: form })),
+    mutationFn: () =>
+      unwrap(
+        api.panel.users.$post({
+          json: {
+            ...form,
+            role: meIsOwner ? form.role : "user",
+          },
+        }),
+      ),
     onSuccess: () => {
       notifications.show({ color: "teal", message: "User berhasil ditambahkan" });
       setCreateOpened(false);
@@ -70,15 +115,17 @@ export function UsersPage() {
   const update = useMutation({
     mutationFn: () => {
       if (!editUser) return Promise.resolve();
-      const payload: Record<string, any> = {
+      const payload: { name: string; email: string; role?: Role; password?: string } = {
         name: editForm.name,
         email: editForm.email,
-        role: editForm.role,
       };
+      if (meIsOwner && editUser.id !== me?.user.id && !editUser.isPrimaryOwner) {
+        payload.role = editForm.role;
+      }
       if (editForm.password.trim()) {
         payload.password = editForm.password.trim();
       }
-      return unwrap((api.panel.users as any)[":id"].$patch({ param: { id: editUser.id }, json: payload }));
+      return unwrap(api.panel.users[":id"].$patch({ param: { id: editUser.id }, json: payload }));
     },
     onSuccess: () => {
       notifications.show({ color: "teal", message: "Data user berhasil diperbarui" });
@@ -89,7 +136,7 @@ export function UsersPage() {
   });
 
   const patch = useMutation({
-    mutationFn: (p: { id: string; json: { suspended?: boolean; capiSentTotal?: number } }) =>
+    mutationFn: (p: { id: string; json: { suspended?: boolean } }) =>
       unwrap(api.panel.users[":id"].$patch({ param: { id: p.id }, json: p.json })),
     onSuccess: () => {
       notifications.show({ color: "teal", message: "Tersimpan" });
@@ -99,10 +146,20 @@ export function UsersPage() {
   });
 
   const removeUser = useMutation({
-    mutationFn: (id: string) => unwrap((api.panel.users as any)[":id"].$delete({ param: { id } })),
+    mutationFn: (id: string) => unwrap(api.panel.users[":id"].$delete({ param: { id } })),
     onSuccess: () => {
       notifications.show({ color: "teal", message: "User berhasil dihapus" });
       refresh();
+    },
+    onError: (e) => notifications.show({ color: "red", message: e.message }),
+  });
+
+  const impersonate = useMutation({
+    mutationFn: (u: User) => unwrap(api.panel.impersonate[":id"].$post({ param: { id: u.id } })),
+    onSuccess: (_res, u) => {
+      qc.clear();
+      notifications.show({ color: "teal", message: `Masuk sebagai ${u.name} (${roleLabel(u.role)})` });
+      navigate("/app/leads");
     },
     onError: (e) => notifications.show({ color: "red", message: e.message }),
   });
@@ -128,7 +185,7 @@ export function UsersPage() {
       children: (
         <Text size="sm">
           Akun <b>{u.email}</b> beserta semua sesi loginnya akan dihapus permanen. Nomor WA yang sebelumnya ditugaskan ke
-          user ini akan dilepas kembali ke Admin.
+          user ini akan dilepas kembali ke Owner & Manager.
         </Text>
       ),
       labels: { confirm: "Hapus Permanen", cancel: "Batal" },
@@ -146,13 +203,61 @@ export function UsersPage() {
     });
   };
 
+  const renderUserMenu = (u: User, size: number, iconSize: number) => {
+    if (!hasAnyAction(u)) return null;
+    return (
+      <Menu position="bottom-end">
+        <Menu.Target>
+          <ActionIcon variant="subtle" color="gray" size={size} aria-label={`Aksi untuk ${u.name}`}>
+            <IconDots size={iconSize} aria-hidden="true" />
+          </ActionIcon>
+        </Menu.Target>
+        <Menu.Dropdown>
+          {canImpersonate(u) && (
+            <Menu.Item
+              leftSection={<IconLogin size={14} aria-hidden="true" />}
+              onClick={() => impersonate.mutate(u)}
+            >
+              Masuk sebagai user ini
+            </Menu.Item>
+          )}
+          {canEditUser(u) && (
+            <Menu.Item leftSection={<IconPencil size={14} aria-hidden="true" />} onClick={() => openEdit(u)}>
+              Edit user
+            </Menu.Item>
+          )}
+          {canSuspendOrDelete(u) && (
+            <Menu.Item
+              color={u.suspended ? "teal" : "red"}
+              leftSection={
+                u.suspended ? (
+                  <IconUserCheck size={14} aria-hidden="true" />
+                ) : (
+                  <IconBan size={14} aria-hidden="true" />
+                )
+              }
+              onClick={() => confirmSuspend(u)}
+            >
+              {u.suspended ? "Aktifkan user" : "Nonaktifkan user"}
+            </Menu.Item>
+          )}
+          {canSuspendOrDelete(u) && (
+            <Menu.Item color="red" leftSection={<IconTrash size={14} aria-hidden="true" />} onClick={() => confirmDelete(u)}>
+              Hapus user
+            </Menu.Item>
+          )}
+        </Menu.Dropdown>
+      </Menu>
+    );
+  };
+
   const e = stats.data?.engine;
   return (
     <Stack>
       <Group justify="space-between" align="center" wrap="wrap" gap="sm">
         <Title order={2}>Users</Title>
         <Button leftSection={<IconPlus size={16} aria-hidden="true" />} onClick={() => setCreateOpened(true)} mih={40}>
-          Tambah User
+          {meIsOwner ? "Tambah User" : "Tambah CS"}
         </Button>
       </Group>
 
@@ -163,33 +268,36 @@ export function UsersPage() {
         <Stat label="RAM engine (heap / sys)" value={e ? `${e.heapInuseMB.toFixed(0)} / ${e.sysMB.toFixed(0)} MB` : "-"} />
       </SimpleGrid>
 
-      {/* Modal Tambah User */}
-      <Modal opened={createOpened} onClose={() => setCreateOpened(false)} title="Tambah User Baru (Staff CS / Admin)">
+      <Modal
+        opened={createOpened}
+        onClose={() => setCreateOpened(false)}
+        title={meIsOwner ? "Tambah User Baru (Owner / Manager / CS)" : "Tambah Akun CS Baru"}
+      >
         <form
-          onSubmit={(e) => {
-            e.preventDefault();
+          onSubmit={(ev) => {
+            ev.preventDefault();
             create.mutate();
           }}
         >
           <Stack gap="sm">
             <TextInput
               label="Nama"
-              placeholder="Nama Staff CS"
+              placeholder="Nama lengkap"
               required
               value={form.name}
-              onChange={(e) => {
-                const val = e.target.value;
+              onChange={(ev) => {
+                const val = ev.target.value;
                 setForm((f) => ({ ...f, name: val }));
               }}
             />
             <TextInput
               label="Email"
-              placeholder="cs@bisnisanda.com"
+              placeholder="nama@bisnisanda.com"
               type="email"
               required
               value={form.email}
-              onChange={(e) => {
-                const val = e.target.value;
+              onChange={(ev) => {
+                const val = ev.target.value;
                 setForm((f) => ({ ...f, email: val }));
               }}
             />
@@ -199,26 +307,29 @@ export function UsersPage() {
               required
               minLength={8}
               value={form.password}
-              onChange={(e) => {
-                const val = e.target.value;
+              onChange={(ev) => {
+                const val = ev.target.value;
                 setForm((f) => ({ ...f, password: val }));
               }}
             />
-            <Select
-              label="Role"
-              allowDeselect={false}
-              data={[
-                { value: "user", label: "Staff CS (User)" },
-                { value: "admin", label: "Admin" },
-              ]}
-              value={form.role}
-              onChange={(v) => setForm((f) => ({ ...f, role: (v as "user" | "admin") || "user" }))}
-            />
+            {meIsOwner ? (
+              <Select
+                label="Role"
+                allowDeselect={false}
+                data={OWNER_ROLE_OPTIONS}
+                value={form.role}
+                onChange={(v) => setForm((f) => ({ ...f, role: (v as Role) || "user" }))}
+              />
+            ) : (
+              <Text size="xs" c="dimmed">
+                Role otomatis: <b>CS</b>
+              </Text>
+            )}
             <Group justify="flex-end" mt="md">
-              <Button variant="default" onClick={() => setCreateOpened(false)}>
+              <Button variant="default" mih={40} onClick={() => setCreateOpened(false)}>
                 Batal
               </Button>
-              <Button type="submit" loading={create.isPending}>
+              <Button type="submit" mih={40} loading={create.isPending}>
                 Simpan User
               </Button>
             </Group>
@@ -226,11 +337,10 @@ export function UsersPage() {
         </form>
       </Modal>
 
-      {/* Modal Edit User */}
       <Modal opened={!!editUser} onClose={() => setEditUser(null)} title={`Edit User: ${editUser?.name}`}>
         <form
-          onSubmit={(e) => {
-            e.preventDefault();
+          onSubmit={(ev) => {
+            ev.preventDefault();
             update.mutate();
           }}
         >
@@ -239,8 +349,8 @@ export function UsersPage() {
               label="Nama"
               required
               value={editForm.name}
-              onChange={(e) => {
-                const val = e.target.value;
+              onChange={(ev) => {
+                const val = ev.target.value;
                 setEditForm((f) => ({ ...f, name: val }));
               }}
             />
@@ -249,8 +359,8 @@ export function UsersPage() {
               type="email"
               required
               value={editForm.email}
-              onChange={(e) => {
-                const val = e.target.value;
+              onChange={(ev) => {
+                const val = ev.target.value;
                 setEditForm((f) => ({ ...f, email: val }));
               }}
             />
@@ -258,26 +368,30 @@ export function UsersPage() {
               label="Password Baru"
               placeholder="Kosongkan jika tidak ingin mengubah password"
               value={editForm.password}
-              onChange={(e) => {
-                const val = e.target.value;
+              onChange={(ev) => {
+                const val = ev.target.value;
                 setEditForm((f) => ({ ...f, password: val }));
               }}
             />
-            <Select
-              label="Role"
-              allowDeselect={false}
-              data={[
-                { value: "user", label: "Staff CS (User)" },
-                { value: "admin", label: "Admin" },
-              ]}
-              value={editForm.role}
-              onChange={(v) => setEditForm((f) => ({ ...f, role: (v as "user" | "admin") || "user" }))}
-            />
+            {meIsOwner && editUser && editUser.id !== me?.user.id && !editUser.isPrimaryOwner ? (
+              <Select
+                label="Role"
+                allowDeselect={false}
+                data={OWNER_ROLE_OPTIONS}
+                value={editForm.role}
+                onChange={(v) => setEditForm((f) => ({ ...f, role: (v as Role) || "user" }))}
+              />
+            ) : (
+              <Text size="xs" c="dimmed">
+                Role: <b>{roleLabel(editUser?.role)}</b>
+                {editUser?.isPrimaryOwner ? " (Owner Utama)" : ""}
+              </Text>
+            )}
             <Group justify="flex-end" mt="md">
-              <Button variant="default" onClick={() => setEditUser(null)}>
+              <Button variant="default" mih={40} onClick={() => setEditUser(null)}>
                 Batal
               </Button>
-              <Button type="submit" loading={update.isPending}>
+              <Button type="submit" mih={40} loading={update.isPending}>
                 Simpan Perubahan
               </Button>
             </Group>
@@ -338,7 +452,7 @@ export function UsersPage() {
                 </Button>
               ) : (
                 <Button size="xs" onClick={() => setCreateOpened(true)}>
-                  Tambah User
+                  {meIsOwner ? "Tambah User" : "Tambah CS"}
                 </Button>
               )}
             </Stack>
@@ -357,9 +471,12 @@ export function UsersPage() {
                       <Text size="sm" fw={600} truncate>
                         {u.name}
                       </Text>
-                      {u.role === "admin" && (
-                        <Badge size="xs" color="violet" variant="light">
-                          admin
+                      <Badge size="xs" color={roleColor(u.role)} variant="light">
+                        {roleLabel(u.role)}
+                      </Badge>
+                      {u.isPrimaryOwner && (
+                        <Badge size="xs" color="teal" variant="outline">
+                          utama
                         </Badge>
                       )}
                       {u.suspended && (
@@ -372,33 +489,7 @@ export function UsersPage() {
                       {u.email}
                     </Text>
                   </div>
-                  <Menu position="bottom-end">
-                    <Menu.Target>
-                      <ActionIcon
-                        variant="subtle"
-                        color="gray"
-                        size={44}
-                        aria-label={`Aksi untuk ${u.name}`}
-                      >
-                        <IconDots size={18} aria-hidden="true" />
-                      </ActionIcon>
-                    </Menu.Target>
-                    <Menu.Dropdown>
-                      <Menu.Item leftSection={<IconPencil size={14} aria-hidden="true" />} onClick={() => openEdit(u)}>
-                        Edit user
-                      </Menu.Item>
-                      <Menu.Item
-                        color={u.suspended ? "teal" : "red"}
-                        leftSection={u.suspended ? <IconUserCheck size={14} aria-hidden="true" /> : <IconBan size={14} aria-hidden="true" />}
-                        onClick={() => confirmSuspend(u)}
-                      >
-                        {u.suspended ? "Aktifkan user" : "Nonaktifkan user"}
-                      </Menu.Item>
-                      <Menu.Item color="red" leftSection={<IconTrash size={14} aria-hidden="true" />} onClick={() => confirmDelete(u)}>
-                        Hapus user
-                      </Menu.Item>
-                    </Menu.Dropdown>
-                  </Menu>
+                  {renderUserMenu(u, 44, 18)}
                 </Group>
                 <SimpleGrid cols={3} spacing="xs" mt="sm">
                   <div>
@@ -454,9 +545,12 @@ export function UsersPage() {
                           <Text size="sm" fw={600}>
                             {u.name}
                           </Text>
-                          {u.role === "admin" && (
-                            <Badge size="xs" color="violet" variant="light">
-                              admin
+                          <Badge size="xs" color={roleColor(u.role)} variant="light">
+                            {roleLabel(u.role)}
+                          </Badge>
+                          {u.isPrimaryOwner && (
+                            <Badge size="xs" color="teal" variant="outline">
+                              utama
                             </Badge>
                           )}
                           {u.suspended && (
@@ -479,30 +573,7 @@ export function UsersPage() {
                       <Table.Td>
                         <Text size="sm">{formatDate(new Date(u.createdAt))}</Text>
                       </Table.Td>
-                      <Table.Td>
-                        <Menu position="bottom-end">
-                          <Menu.Target>
-                            <ActionIcon variant="subtle" color="gray" aria-label={`Aksi untuk ${u.name}`}>
-                              <IconDots size={16} aria-hidden="true" />
-                            </ActionIcon>
-                          </Menu.Target>
-                          <Menu.Dropdown>
-                            <Menu.Item leftSection={<IconPencil size={14} aria-hidden="true" />} onClick={() => openEdit(u)}>
-                              Edit user
-                            </Menu.Item>
-                            <Menu.Item
-                              color={u.suspended ? "teal" : "red"}
-                              leftSection={u.suspended ? <IconUserCheck size={14} aria-hidden="true" /> : <IconBan size={14} aria-hidden="true" />}
-                              onClick={() => confirmSuspend(u)}
-                            >
-                              {u.suspended ? "Aktifkan user" : "Nonaktifkan user"}
-                            </Menu.Item>
-                            <Menu.Item color="red" leftSection={<IconTrash size={14} aria-hidden="true" />} onClick={() => confirmDelete(u)}>
-                              Hapus user
-                            </Menu.Item>
-                          </Menu.Dropdown>
-                        </Menu>
-                      </Table.Td>
+                      <Table.Td>{renderUserMenu(u, 32, 16)}</Table.Td>
                     </Table.Tr>
                   ))}
                 </Table.Tbody>

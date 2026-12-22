@@ -2,21 +2,22 @@ import { and, desc, eq, isNotNull, or } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 import { db, schema } from "../db";
-import { type AppEnv, requireUser } from "../lib/context";
+import { type AppEnv, isOwner, requireUser } from "../lib/context";
 import { v } from "../lib/validator";
 import { CAPI_LOG_LIMIT } from "../services/capi-log";
 
 const L = schema.capiLogs;
 
-/** Log audit panggilan Conversions API milik user (maks. 200 terbaru) */
+/** Log audit panggilan Conversions API (maks. 200 terbaru sesuai hak akses role) */
 export const capiLogRoutes = new Hono<AppEnv>()
   .use(requireUser)
   .get("/", v("query", z.object({ status: z.enum(["all", "failed"]).default("all") })), async (c) => {
     const user = c.get("user")!;
     const { status } = c.req.valid("query");
-    const accessFilter =
-      user.role === "admin"
-        ? undefined
+    const accessFilter = isOwner(user)
+      ? undefined
+      : user.role === "admin"
+        ? or(eq(L.userId, user.id), eq(schema.user.role, "user"), isNotNull(L.leadId))
         : or(
             eq(L.userId, user.id),
             and(
@@ -46,6 +47,7 @@ export const capiLogRoutes = new Hono<AppEnv>()
         createdAt: L.createdAt,
       })
       .from(L)
+      .leftJoin(schema.user, eq(schema.user.id, L.userId))
       .leftJoin(schema.pixels, eq(schema.pixels.id, L.pixelId))
       .leftJoin(schema.leads, eq(schema.leads.id, L.leadId))
       .leftJoin(schema.waAccounts, eq(schema.waAccounts.id, schema.leads.waAccountId))

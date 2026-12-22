@@ -33,16 +33,28 @@ export const auth = betterAuth({
   user: {
     additionalFields: {
       role: { type: "string", input: false, defaultValue: "user" },
+      isPrimaryOwner: { type: "boolean", input: false, defaultValue: false },
       suspended: { type: "boolean", input: false, defaultValue: false },
+    },
+  },
+  session: {
+    additionalFields: {
+      impersonatedUserId: { type: "string", required: false, input: false },
     },
   },
   databaseHooks: {
     user: {
       create: {
-        // user pertama yang mendaftar otomatis jadi admin
+        // user pertama yang mendaftar otomatis jadi owner utama
         before: async (user) => {
           const [{ n }] = await db.select({ n: count() }).from(schema.user);
-          return { data: { ...user, role: n === 0 ? "admin" : "user" } };
+          return {
+            data: {
+              ...user,
+              role: n === 0 ? "owner" : "user",
+              isPrimaryOwner: n === 0,
+            },
+          };
         },
       },
     },

@@ -27,6 +27,7 @@ import { useEffect, useState } from "react";
 import { ScopeField } from "../../components/ScopeField";
 import { api, unwrap } from "../../lib/api";
 import { formatRupiah } from "../../lib/format";
+import { roleColor, roleLabel } from "../../lib/roles";
 
 type Trigger = Awaited<ReturnType<typeof fetchTriggers>>[number];
 const fetchTriggers = () => unwrap(api.triggers.$get());
@@ -119,6 +120,11 @@ export function TriggersPage() {
             <div style={{ minWidth: 0 }}>
               <Group gap="xs">
                 <Text fw={700}>{t.name}</Text>
+                {!t.isMine && (
+                  <Badge size="xs" variant="light" color={roleColor(t.ownerRole)}>
+                    Milik: {t.ownerName} ({roleLabel(t.ownerRole)})
+                  </Badge>
+                )}
                 <Badge color={t.mode === "auto" ? "teal" : "orange"} variant="light">
                   {t.mode === "auto" ? "Otomatis" : "Manual"}
                 </Badge>

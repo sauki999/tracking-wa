@@ -1,6 +1,7 @@
-import { AppShell, Box, Burger, Center, Group, Loader, Menu, NavLink, Text, UnstyledButton } from "@mantine/core";
+import { AppShell, Badge, Box, Burger, Center, Group, Loader, Menu, NavLink, Text, UnstyledButton } from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
 import {
+  IconArrowBackUp,
   IconBook,
   IconBrandWhatsapp,
   IconChevronDown,
@@ -11,11 +12,15 @@ import {
   IconShieldLock,
   IconTarget,
 } from "@tabler/icons-react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, Navigate, Outlet, useLocation, useNavigate } from "react-router";
+import { notifications } from "@mantine/notifications";
+import { ImpersonationBanner } from "../components/ImpersonationBanner";
+import { api, unwrap } from "../lib/api";
 import { authClient } from "../lib/auth";
 import { useMe } from "../lib/queries";
 import { useRealtime } from "../lib/realtime";
+import { isManagerOrAbove, roleColor, roleLabel } from "../lib/roles";
 
 const navItems = [
   { to: "/app/leads", label: "Leads", icon: IconInbox, exact: true },
@@ -42,7 +47,15 @@ export function AppLayout() {
     );
   if (isError || !data) return <Navigate to="/login" replace />;
 
-  const isAdmin = data.user.role === "admin";
+  const canManage = isManagerOrAbove(data.user.role);
+  const stopImpersonate = useMutation({
+    mutationFn: () => unwrap(api.me["stop-impersonate"].$post()),
+    onSuccess: () => {
+      qc.clear();
+      notifications.show({ color: "teal", message: "Kembali ke akun Owner" });
+      navigate("/panel/users");
+    },
+  });
 
   const logout = async () => {
     await authClient.signOut();
@@ -67,20 +80,27 @@ export function AppLayout() {
               <UnstyledButton>
                 <Group gap={4}>
                   <Text size="sm">{data.user.name}</Text>
-                  {isAdmin && (
-                    <Text size="xs" c="dimmed">
-                      (Admin)
-                    </Text>
-                  )}
+                  <Badge size="xs" color={roleColor(data.user.role)} variant="light">
+                    {roleLabel(data.user.role)}
+                  </Badge>
                   <IconChevronDown size={14} />
                 </Group>
               </UnstyledButton>
             </Menu.Target>
             <Menu.Dropdown>
               <Menu.Label>{data.user.email}</Menu.Label>
-              {isAdmin && (
+              {data.impersonating && (
+                <Menu.Item
+                  color="yellow"
+                  leftSection={<IconArrowBackUp size={16} />}
+                  onClick={() => stopImpersonate.mutate()}
+                >
+                  Kembali ke Owner
+                </Menu.Item>
+              )}
+              {canManage && (
                 <Menu.Item component={Link} to="/panel" leftSection={<IconShieldLock size={16} />}>
-                  Admin Panel
+                  Panel Manajemen
                 </Menu.Item>
               )}
               <Menu.Item color="red" leftSection={<IconLogout size={16} />} onClick={logout}>
@@ -106,6 +126,7 @@ export function AppLayout() {
       </AppShell.Navbar>
 
       <AppShell.Main style={{ display: "flex", flexDirection: "column", height: "100dvh" }}>
+        <ImpersonationBanner />
         <Box style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
           <Outlet />
         </Box>
