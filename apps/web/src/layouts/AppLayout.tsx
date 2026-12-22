@@ -39,6 +39,16 @@ export function AppLayout() {
   const qc = useQueryClient();
   useRealtime(!!data);
 
+  const stopImpersonate = useMutation({
+    mutationFn: () => unwrap(api.me["stop-impersonate"].$post()),
+    onSuccess: () => {
+      qc.clear();
+      notifications.show({ color: "teal", message: "Kembali ke akun Owner" });
+      navigate("/panel/users");
+    },
+    onError: (e) => notifications.show({ color: "red", message: e.message }),
+  });
+
   if (isLoading)
     return (
       <Center h="100vh">
@@ -48,14 +58,6 @@ export function AppLayout() {
   if (isError || !data) return <Navigate to="/login" replace />;
 
   const canManage = isManagerOrAbove(data.user.role);
-  const stopImpersonate = useMutation({
-    mutationFn: () => unwrap(api.me["stop-impersonate"].$post()),
-    onSuccess: () => {
-      qc.clear();
-      notifications.show({ color: "teal", message: "Kembali ke akun Owner" });
-      navigate("/panel/users");
-    },
-  });
 
   const logout = async () => {
     await authClient.signOut();
