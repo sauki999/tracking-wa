@@ -9,5 +9,15 @@ await sql`DROP INDEX IF EXISTS pixel_wa_accounts_wa_uq;`;
 await sql`DROP INDEX IF EXISTS trigger_wa_accounts_wa_uq;`;
 await sql`CREATE INDEX IF NOT EXISTS pixel_wa_accounts_wa_idx ON pixel_wa_accounts(wa_account_id);`;
 await sql`CREATE INDEX IF NOT EXISTS trigger_wa_accounts_wa_idx ON trigger_wa_accounts(wa_account_id);`;
+await sql`ALTER TABLE pixels ADD COLUMN IF NOT EXISTS ads_access_token_enc text;`;
+await sql`CREATE TABLE IF NOT EXISTS ad_metadata (
+  user_id text NOT NULL REFERENCES "user"(id) ON DELETE CASCADE,
+  ad_id text NOT NULL,
+  ad_name text,
+  campaign_id text,
+  campaign_name text,
+  fetched_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, ad_id)
+);`;
 console.log("migrations applied");
 await sql.end();

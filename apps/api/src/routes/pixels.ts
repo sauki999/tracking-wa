@@ -7,6 +7,7 @@ import { type AppEnv, requireUser } from "../lib/context";
 import { decrypt, encrypt } from "../lib/crypto";
 import { validateScope } from "../lib/scope";
 import { v } from "../lib/validator";
+import { clearAdMetaCacheForPixel } from "../services/ad-meta";
 import { capiLogger } from "../services/capi-log";
 import { invalidMessagingEventMessage, isMessagingEvent } from "../services/messaging-events";
 import {
@@ -26,6 +27,8 @@ const body = z.object({
   name: z.string().trim().min(1).max(80),
   pixelId: z.string().trim().regex(/^\d{5,20}$/, "Pixel ID harus angka"),
   accessToken: z.string().trim().min(20).optional(),
+  adsAccessToken: z.string().trim().min(20).optional(),
+  clearAdsAccessToken: z.boolean().optional(),
   wabaId: z.string().trim().regex(/^\d*$/).optional(),
   pageId: z.string().trim().regex(/^\d*$/).optional(),
   testEventCode: z.string().trim().max(40).optional(),
@@ -95,9 +98,10 @@ export const pixelRoutes = new Hono<AppEnv>()
       ? await db.select().from(PW).where(inArray(PW.pixelId, pixels.map((p) => p.id)))
       : [];
     return c.json(
-      pixels.map(({ accessTokenEnc, ...p }) => ({
+      pixels.map(({ accessTokenEnc, adsAccessTokenEnc, ...p }) => ({
         ...p,
         accessTokenMasked: mask(decrypt(accessTokenEnc)),
+        adsAccessTokenMasked: adsAccessTokenEnc ? mask(decrypt(adsAccessTokenEnc)) : null,
         waAccountIds: links.filter((l) => l.pixelId === p.id).map((l) => l.waAccountId),
       })),
     );
@@ -116,6 +120,7 @@ export const pixelRoutes = new Hono<AppEnv>()
         name: b.name,
         pixelId: b.pixelId,
         accessTokenEnc: encrypt(b.accessToken),
+        adsAccessTokenEnc: b.adsAccessToken ? encrypt(b.adsAccessToken) : null,
         wabaId: b.wabaId || null,
         pageId: b.pageId || null,
         testEventCode: b.testEventCode || null,
@@ -135,12 +140,18 @@ export const pixelRoutes = new Hono<AppEnv>()
     await validateScope({ userId: user.id, isAdmin: user.role === "admin", selfId: id, applyAll: b.applyAll, waAccountIds: b.waAccountIds, ...scopeOpts });
     const token = b.accessToken ?? decrypt(existing.accessTokenEnc);
     const meta = await checkWithMeta(user.id, id, b.pixelId, token, b.testEventCode);
+    const nextAdsEnc = b.clearAdsAccessToken
+      ? null
+      : b.adsAccessToken
+        ? encrypt(b.adsAccessToken)
+        : existing.adsAccessTokenEnc;
     await db
       .update(P)
       .set({
         name: b.name,
         pixelId: b.pixelId,
         accessTokenEnc: b.accessToken ? encrypt(b.accessToken) : existing.accessTokenEnc,
+        adsAccessTokenEnc: nextAdsEnc,
         wabaId: b.wabaId || null,
         pageId: b.pageId || null,
         testEventCode: b.testEventCode || null,
@@ -148,6 +159,7 @@ export const pixelRoutes = new Hono<AppEnv>()
         validatedAt: new Date(),
       })
       .where(eq(P.id, id));
+    clearAdMetaCacheForPixel(id);
     await saveLinks(id, b.applyAll, b.waAccountIds);
     return c.json({ id, ...meta });
   })

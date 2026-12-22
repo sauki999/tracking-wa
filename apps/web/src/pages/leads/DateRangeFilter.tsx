@@ -158,10 +158,10 @@ export function DateRangeFilter({
   };
 
   const resetAll = () => {
-    onChange({ preset: "all", from: null, to: null, dateField: "last_message" });
+    onChange({ preset: "all", from: null, to: null, dateField: "first_message" });
     setDraftPreset("all");
     setDraftRange([null, null]);
-    setDraftField("last_message");
+    setDraftField("first_message");
     setOpened(false);
   };
 
@@ -180,8 +180,8 @@ export function DateRangeFilter({
         value={draftField}
         onChange={(v) => setDraftField(v as DateField)}
         data={[
+          { value: "first_message", label: "Lead masuk (pertama)" },
           { value: "last_message", label: "Chat terakhir" },
-          { value: "first_message", label: "Lead masuk" },
         ]}
       />
     </Box>

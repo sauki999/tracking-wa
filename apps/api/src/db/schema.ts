@@ -140,6 +140,7 @@ export const pixels = pgTable(
     name: text("name").notNull(),
     pixelId: text("pixel_id").notNull(), // dataset id
     accessTokenEnc: text("access_token_enc").notNull(), // AES-256-GCM
+    adsAccessTokenEnc: text("ads_access_token_enc"), // AES-256-GCM (opsional, izin ads_read)
     wabaId: text("waba_id"),
     pageId: text("page_id"), // Facebook Page yang terhubung ke WA (alternatif WABA ID)
     testEventCode: text("test_event_code"),
@@ -367,4 +368,20 @@ export const capiLogs = pgTable(
     createdAt: createdAt(),
   },
   (t) => [index("capi_logs_user_idx").on(t.userId, t.id)],
+);
+
+/** Cache metadata iklan (Nama Ads & Nama Campaign) hasil lookup Meta Graph API */
+export const adMetadata = pgTable(
+  "ad_metadata",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    adId: text("ad_id").notNull(),
+    adName: text("ad_name"),
+    campaignId: text("campaign_id"),
+    campaignName: text("campaign_name"),
+    fetchedAt: ts("fetched_at").notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.adId] })],
 );

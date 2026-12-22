@@ -6,6 +6,7 @@ import type { AuthUser } from "../auth";
 import { db, schema } from "../db";
 import { type AppEnv, requireUser } from "../lib/context";
 import { v } from "../lib/validator";
+import { resolveAdMetadata } from "../services/ad-meta";
 import { sendLeadToMeta } from "../services/capi";
 import { evaluate } from "../services/evaluator";
 import { invalidMessagingEventMessage, isMessagingEvent } from "../services/messaging-events";
@@ -24,8 +25,8 @@ const listQuery = z.object({
   q: z.string().trim().max(100).optional(),
   from: z.iso.datetime({ offset: true }).optional(),
   to: z.iso.datetime({ offset: true }).optional(),
-  dateField: z.enum(["last_message", "first_message"]).default("last_message"),
-  // cursor = "<ISO last_message_at>|<lead id>"
+  dateField: z.enum(["first_message", "last_message"]).default("first_message"),
+  // cursor = "<ISO sort_col>|<lead id>"
   cursor: z.string().optional(),
 });
 
@@ -92,11 +93,14 @@ export const leadRoutes = new Hono<AppEnv>()
       total = agg?.n ?? 0;
     }
 
+    const orderByFirst = dateField === "first_message" && (!!fromDate || !!toDate);
+    const sortCol = orderByFirst ? L.firstMessageAt : L.lastMessageAt;
+
     if (cursor) {
       const [ts, id] = cursor.split("|");
       const d = new Date(ts);
       if (!Number.isNaN(d.getTime()) && id) {
-        where.push(or(lt(L.lastMessageAt, d), and(eq(L.lastMessageAt, d), lt(L.id, id))));
+        where.push(or(lt(sortCol, d), and(eq(sortCol, d), lt(L.id, id))));
       }
     }
 
@@ -107,6 +111,7 @@ export const leadRoutes = new Hono<AppEnv>()
         name: L.name,
         phone: L.phone,
         contactJid: L.contactJid,
+        firstMessageAt: L.firstMessageAt,
         lastMessageAt: L.lastMessageAt,
         lastMessagePreview: L.lastMessagePreview,
         isPotential: L.isPotential,
@@ -119,7 +124,7 @@ export const leadRoutes = new Hono<AppEnv>()
       .from(L)
       .innerJoin(A, eq(L.waAccountId, A.id))
       .where(and(...where))
-      .orderBy(desc(L.lastMessageAt), desc(L.id))
+      .orderBy(desc(sortCol), desc(L.id))
       .limit(PAGE + 1);
 
     const hasMore = rows.length > PAGE;
@@ -130,15 +135,21 @@ export const leadRoutes = new Hono<AppEnv>()
     const last = items.at(-1);
     return c.json({
       items,
-      nextCursor: hasMore && last ? `${last.lastMessageAt.toISOString()}|${last.id}` : null,
+      nextCursor:
+        hasMore && last ? `${(orderByFirst ? last.firstMessageAt : last.lastMessageAt).toISOString()}|${last.id}` : null,
       total,
     });
   })
 
-  .get("/:id", v("param", z.object({ id: z.uuid() })), async (c) => {
-    const user = c.get("user")!;
-    const { lead, account } = await ownedLead(user, c.req.valid("param").id);
-    const events = await db
+  .get(
+    "/:id",
+    v("param", z.object({ id: z.uuid() })),
+    v("query", z.object({ refreshAd: z.enum(["0", "1"]).optional() })),
+    async (c) => {
+      const user = c.get("user")!;
+      const { lead, account } = await ownedLead(user, c.req.valid("param").id);
+      const { refreshAd } = c.req.valid("query");
+      const events = await db
       .select({
         id: schema.capiEvents.id,
         eventName: schema.capiEvents.eventName,
@@ -192,11 +203,16 @@ export const leadRoutes = new Hono<AppEnv>()
             ? { canSend: false, blockedCode: "invalid_event", blockedReason: invalidMessagingEventMessage(eventName) }
             : { canSend: true, blockedCode: null, blockedReason: null };
 
+    const adMeta = lead.adSourceId
+      ? await resolveAdMetadata(lead.adSourceId, pixel, { forceRefresh: refreshAd === "1" })
+      : null;
+
     return c.json({
       lead,
       account,
       events,
       metrics,
+      adMeta,
       capi: {
         pixelName: pixel?.name ?? null,
         eventName,

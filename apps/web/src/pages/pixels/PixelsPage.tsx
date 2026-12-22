@@ -5,6 +5,7 @@ import {
   Badge,
   Button,
   Card,
+  Checkbox,
   Code,
   Group,
   Menu,
@@ -116,6 +117,11 @@ export function PixelsPage() {
             </Group>
             <Stack gap={4} mt="sm">
               <Text size="sm">Token: {p.accessTokenMasked}</Text>
+              {p.adsAccessTokenMasked && (
+                <Text size="xs" c="dimmed">
+                  Token Meta Ads: {p.adsAccessTokenMasked}
+                </Text>
+              )}
               {p.testEventCode && (
                 <Group gap={6}>
                   <Badge color="yellow" variant="light">
@@ -177,6 +183,8 @@ function PixelForm({ pixel, onClose, onSaved }: { pixel: Pixel | "new" | null; o
       name: "",
       pixelId: "",
       accessToken: "",
+      adsAccessToken: "",
+      clearAdsAccessToken: false,
       wabaId: "",
       pageId: "",
       testEventCode: "",
@@ -203,6 +211,8 @@ function PixelForm({ pixel, onClose, onSaved }: { pixel: Pixel | "new" | null; o
       name: existing?.name ?? "",
       pixelId: existing?.pixelId ?? "",
       accessToken: "",
+      adsAccessToken: "",
+      clearAdsAccessToken: false,
       wabaId: existing?.wabaId ?? "",
       pageId: existing?.pageId ?? "",
       testEventCode: existing?.testEventCode ?? "",
@@ -218,6 +228,8 @@ function PixelForm({ pixel, onClose, onSaved }: { pixel: Pixel | "new" | null; o
       const json = {
         ...values,
         accessToken: values.accessToken.trim() || undefined,
+        adsAccessToken: values.clearAdsAccessToken ? undefined : values.adsAccessToken.trim() || undefined,
+        clearAdsAccessToken: values.clearAdsAccessToken || undefined,
         wabaId: values.wabaId.trim() || undefined,
         pageId: values.pageId.trim() || undefined,
         testEventCode: values.testEventCode.trim() || undefined,
@@ -270,6 +282,27 @@ function PixelForm({ pixel, onClose, onSaved }: { pixel: Pixel | "new" | null; o
             key={form.key("accessToken")}
             {...form.getInputProps("accessToken")}
           />
+          <div>
+            <PasswordInput
+              label="Token Meta Ads (opsional, untuk Nama Ads & Campaign)"
+              description={
+                existing?.adsAccessTokenMasked
+                  ? `Kosongkan bila tidak diganti (sekarang ${existing.adsAccessTokenMasked})`
+                  : "Token System User dari Meta Business Settings dengan izin ads_read pada Ad Account, agar Nama Ads & Nama Campaign tampil otomatis di detail Lead."
+              }
+              key={form.key("adsAccessToken")}
+              {...form.getInputProps("adsAccessToken")}
+            />
+            {existing?.adsAccessTokenMasked && (
+              <Checkbox
+                mt={6}
+                size="xs"
+                label="Hapus Token Meta Ads"
+                key={form.key("clearAdsAccessToken")}
+                {...form.getInputProps("clearAdsAccessToken", { type: "checkbox" })}
+              />
+            )}
+          </div>
           <TextInput
             label="Test event code (opsional)"
             description="Selama terisi, Pixel dalam mode test: kirim lead dari halaman Leads dinonaktifkan dan hanya tombol Test yang mengirim ke Meta. Kosongkan setelah uji selesai."

@@ -8,7 +8,7 @@ import { api, unwrap } from "../../lib/api";
 import { formatDateTime } from "../../lib/format";
 
 type Detail = Awaited<ReturnType<typeof fetchDetail>>;
-const fetchDetail = (id: string) => unwrap(api.leads[":id"].$get({ param: { id } }));
+const fetchDetail = (id: string) => unwrap(api.leads[":id"].$get({ param: { id }, query: {} }));
 
 const statusColor: Record<string, string> = { success: "teal", failed: "red", pending: "gray" };
 

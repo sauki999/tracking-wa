@@ -50,7 +50,7 @@ export function LeadList({
     const rawPreset = params.get("preset");
     const preset = isValidPreset(rawPreset) ? rawPreset : "all";
     const rawDf = params.get("df");
-    const dateField: DateField = rawDf === "first_message" ? "first_message" : "last_message";
+    const dateField: DateField = rawDf === "last_message" ? "last_message" : "first_message";
 
     if (preset === "all") return { preset: "all", from: null, to: null, dateField };
     if (preset !== "custom") {
@@ -79,7 +79,7 @@ export function LeadList({
       nextParams.delete("from");
       nextParams.delete("to");
     }
-    if (next.dateField === "first_message") nextParams.set("df", "first_message");
+    if (next.dateField === "last_message") nextParams.set("df", "last_message");
     else nextParams.delete("df");
     setParams(nextParams, { replace: true });
   };
@@ -87,7 +87,7 @@ export function LeadList({
   const resetAllFilters = () => {
     setTag("all");
     setSearch("");
-    updateDateFilter({ preset: "all", from: null, to: null, dateField: "last_message" });
+    updateDateFilter({ preset: "all", from: null, to: null, dateField: "first_message" });
   };
 
   const fromIso = dateFilter.from ? dayjs(dateFilter.from).startOf("day").toDate().toISOString() : undefined;
@@ -207,8 +207,23 @@ export function LeadList({
               <Text fw={600} size="sm" truncate>
                 {l.name ?? (l.phone ? `+${l.phone}` : "Tanpa nama")}
               </Text>
-              <Text size="xs" c="dimmed" style={{ flexShrink: 0 }}>
-                {formatListTime(new Date(l.lastMessageAt))}
+              <Text
+                size="xs"
+                c="dimmed"
+                style={{ flexShrink: 0 }}
+                title={
+                  dateFilter.preset !== "all" && dateFilter.dateField === "first_message"
+                    ? "Waktu pertama kali chat masuk"
+                    : "Waktu chat terakhir"
+                }
+              >
+                {formatListTime(
+                  new Date(
+                    dateFilter.preset !== "all" && dateFilter.dateField === "first_message"
+                      ? l.firstMessageAt
+                      : l.lastMessageAt,
+                  ),
+                )}
               </Text>
             </Group>
             <Text size="xs" c="dimmed" truncate mt={2}>

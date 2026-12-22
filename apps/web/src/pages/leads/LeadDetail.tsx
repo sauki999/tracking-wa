@@ -1,7 +1,22 @@
-import { Anchor, Badge, Center, CopyButton, Divider, Group, Loader, ScrollArea, Stack, Text, Title, Tooltip } from "@mantine/core";
-import { IconCheck, IconCopy } from "@tabler/icons-react";
-import { useQuery } from "@tanstack/react-query";
+import {
+  Anchor,
+  Badge,
+  Button,
+  Center,
+  CopyButton,
+  Divider,
+  Group,
+  Loader,
+  ScrollArea,
+  Stack,
+  Text,
+  Title,
+  Tooltip,
+} from "@mantine/core";
+import { IconCheck, IconCopy, IconRefresh } from "@tabler/icons-react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ReactNode } from "react";
+import { Link } from "react-router";
 import { api, unwrap } from "../../lib/api";
 import { formatDateTime } from "../../lib/format";
 import { LeadActions } from "./LeadActions";
@@ -14,7 +29,7 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
         {label}
       </Text>
       <Text size="sm" component="div" style={{ wordBreak: "break-all" }}>
-        {children ?? "—"}
+        {children ?? "-"}
       </Text>
     </div>
   );
@@ -29,7 +44,16 @@ function Copyable({ value }: { value: string }) {
       <CopyButton value={value}>
         {({ copied, copy }) => (
           <Tooltip label={copied ? "Tersalin" : "Salin"}>
-            {copied ? <IconCheck size={14} /> : <IconCopy size={14} style={{ cursor: "pointer", flexShrink: 0 }} onClick={copy} />}
+            {copied ? (
+              <IconCheck size={14} aria-hidden="true" />
+            ) : (
+              <IconCopy
+                size={14}
+                aria-hidden="true"
+                style={{ cursor: "pointer", flexShrink: 0 }}
+                onClick={copy}
+              />
+            )}
           </Tooltip>
         )}
       </CopyButton>
@@ -38,18 +62,25 @@ function Copyable({ value }: { value: string }) {
 }
 
 export function LeadDetail({ leadId }: { leadId: string }) {
+  const qc = useQueryClient();
   const { data, isLoading } = useQuery({
     queryKey: ["lead", leadId],
-    queryFn: () => unwrap(api.leads[":id"].$get({ param: { id: leadId } })),
+    queryFn: () => unwrap(api.leads[":id"].$get({ param: { id: leadId }, query: {} })),
   });
+  const refreshAd = useMutation({
+    mutationFn: () => unwrap(api.leads[":id"].$get({ param: { id: leadId }, query: { refreshAd: "1" } })),
+    onSuccess: (next) => qc.setQueryData(["lead", leadId], next),
+  });
+
   if (isLoading || !data)
     return (
       <Center h="100%">
         <Loader size="sm" />
       </Center>
     );
-  const { lead, account } = data;
+  const { lead, account, adMeta } = data;
   const fromAd = !!(lead.ctwaClid || lead.adSourceId);
+  const hasAdName = !!adMeta?.adName;
 
   return (
     <ScrollArea h="100%" type="auto">
@@ -66,7 +97,7 @@ export function LeadDetail({ leadId }: { leadId: string }) {
 
         <Stack gap="xs">
           <Row label="Masuk ke nomor">
-            {account.phone ? `+${account.phone}` : "—"}
+            {account.phone ? `+${account.phone}` : "-"}
             {account.label ? ` · ${account.label}` : ""}
           </Row>
           <Row label="Chat pertama">{formatDateTime(new Date(lead.firstMessageAt))}</Row>
@@ -78,7 +109,45 @@ export function LeadDetail({ leadId }: { leadId: string }) {
         <Divider label="Sumber iklan" labelPosition="left" />
         {fromAd ? (
           <Stack gap="xs">
-            <Row label="Judul iklan">{lead.adHeadline}</Row>
+            <Row label="Nama Ads">
+              {hasAdName ? (
+                adMeta.adName
+              ) : lead.adHeadline ? (
+                <>
+                  <span>{lead.adHeadline}</span>
+                  <Text size="xs" c="dimmed">
+                    Judul iklan dari WA (belum ada Nama Ads dari Meta)
+                  </Text>
+                </>
+              ) : (
+                "-"
+              )}
+            </Row>
+            <Row label="Nama Campaign">{adMeta?.campaignName ?? "-"}</Row>
+            {lead.adSourceId && adMeta?.status !== "ok" && (
+              <Group gap="xs" wrap="wrap" align="center">
+                <Text size="xs" c="dimmed">
+                  {adMeta?.status === "error"
+                    ? "Gagal mengambil data iklan dari Meta."
+                    : "Isi Token Meta Ads (izin ads_read) di "}{" "}
+                  {adMeta?.status !== "error" && (
+                    <Anchor component={Link} to="/app/pixels" size="xs">
+                      menu Pixel
+                    </Anchor>
+                  )}
+                  {adMeta?.status !== "error" && " untuk menarik Nama Ads & Campaign."}
+                </Text>
+                <Button
+                  variant="subtle"
+                  size="compact-xs"
+                  leftSection={<IconRefresh size={12} aria-hidden="true" />}
+                  loading={refreshAd.isPending}
+                  onClick={() => refreshAd.mutate()}
+                >
+                  Muat ulang
+                </Button>
+              </Group>
+            )}
             <Row label="Ad ID">{lead.adSourceId ? <Copyable value={lead.adSourceId} /> : null}</Row>
             <Row label="CTWA Click ID">
               {lead.ctwaClid ? (

@@ -38,7 +38,7 @@ export function LeadsPage() {
 
   const lead = useQuery({
     queryKey: ["lead", leadId],
-    queryFn: () => unwrap(api.leads[":id"].$get({ param: { id: leadId! } })),
+    queryFn: () => unwrap(api.leads[":id"].$get({ param: { id: leadId! }, query: {} })),
     enabled: !!leadId,
   });
   const title = lead.data?.lead.name ?? (lead.data?.lead.phone ? `+${lead.data.lead.phone}` : "");
